@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../../utils/engineRng';
 import { GameState } from './pbpTypes';
 import { TacticalSliders, PlayType } from '../../../../types';
 import { SIM_CONFIG } from '../../config/constants';
@@ -21,13 +22,13 @@ export function calculatePossessionTime(
 ): number {
     const { gameClock, shotClock } = state;
     const C = SIM_CONFIG.CLOCK_MGMT;
-    const randIn = ([lo, hi]: readonly [number, number]) => lo + Math.random() * (hi - lo);
+    const randIn = ([lo, hi]: readonly [number, number]) => lo + rnd() * (hi - lo);
     state.clockMode = undefined;   // [2026-11-05] 적용된 상황 규칙 — 아래 분기에서 설정, liveEngine이 PBP 안내 줄로 사용
 
     // Putback: 리바운더의 즉시 슛
     if (playType === 'Putback') {
         const [lo, hi] = C.PUTBACK_TIME;
-        return Math.max(1, Math.min(gameClock, lo + Math.floor(Math.random() * (hi - lo + 1))));
+        return Math.max(1, Math.min(gameClock, lo + Math.floor(rnd() * (hi - lo + 1))));
     }
 
     // 1. 기본 시간 — 페이스 압축(POSSESSION_TIME) + 플레이타입
@@ -61,7 +62,7 @@ export function calculatePossessionTime(
     const floor = resumed ? 1 : playType === 'Transition' ? 4 : isOrebReset ? C.OREB_RESET_FLOOR : 8;
     if (timeTaken < floor) timeTaken = floor;
 
-    if (!resumed) timeTaken += (Math.random() * 3) - 1.5;
+    if (!resumed) timeTaken += (rnd() * 3) - 1.5;
 
     // 2. 상황 규칙
     const sd = state.home.score - state.away.score;

@@ -1,9 +1,11 @@
+// AUTO-GENERATED from services/game/engine/pbp/endOfPeriodShot.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
+import { rnd } from '../../utils/engineRng.ts';
 import type { GameState, LivePlayer } from './pbpTypes.ts';
 import { SIM_CONFIG } from '../../game/config/constants.ts';
 import { REGULATION_PERIODS } from './periodRules.ts';
 
 /**
- * [2026-11-05] 피리어드 막판 슛 (client 미러 참조, SIM_CONFIG.END_OF_PERIOD, docs/history/dev-log.md 11-05).
+ * [2026-11-05] 피리어드 막판 슛 (server 미러 참조, SIM_CONFIG.END_OF_PERIOD, docs/history/dev-log.md 11-05).
  * 이전엔 남은 1~2초에 백코트에서 인바운드해도 평소 하프코트 공격(픽앤롤·컷인 레이업 등, 야투율 ~48%)을 했다.
  * 샷클락 꺼진 구간 + 남은 시간 ≤ 6초에서, 공이 어디서 시작하는지(백코트/프런트코트)와 남은 시간으로 정한다:
  *  - 백코트 ≤ 2초: 하프라인 뒤에서 히브(약 2%) — 1초면 인바운드 받는 사이 시간 만료(40%, 슛 없음)
@@ -31,7 +33,7 @@ export function decideEndOfPeriodShot(state: GameState): EndShotPlan | null {
     if (frontcourt) return T <= C.FAR_MAX ? { kind: 'catchShoot' } : null;
 
     if (T > C.HALF_MAX) return { kind: 'rush' };
-    if (T <= 1 && Math.random() < C.EXPIRE_AT_ONE) return { kind: 'expire' };
+    if (T <= 1 && rnd() < C.EXPIRE_AT_ONE) return { kind: 'expire' };
     const band: 'far' | 'half' = T <= C.FAR_MAX ? 'far' : 'half';
     const [lo, hi] = band === 'far' ? C.FAR_DIST : C.HALF_DIST;
     // 던지는 선수 — 공을 받는 핸들러(코트 위 최고 핸들러)
@@ -39,6 +41,6 @@ export function decideEndOfPeriodShot(state: GameState): EndShotPlan | null {
     return {
         kind: 'heave', band, shooter,
         hitProb: band === 'far' ? C.FAR_HIT : C.HALF_HIT,
-        distanceFt: Math.round(lo + Math.random() * (hi - lo)),
+        distanceFt: Math.round(lo + rnd() * (hi - lo)),
     };
 }

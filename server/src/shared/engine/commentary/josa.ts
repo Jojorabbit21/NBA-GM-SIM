@@ -1,3 +1,4 @@
+// AUTO-GENERATED from services/game/engine/commentary/josa.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 // josa.ts — 이름 뒤 조사 자동 선택(받침 판정) (2026-11-05, PBP 감사 A-9-5)
 //
 // 마지막 글자 하나의 문자 코드로만 판정(O(1), 할당 없음). 한글은 (코드 − 0xAC00) % 28로 받침 유무,

@@ -1,3 +1,4 @@
+import { rnd } from '../../../../utils/engineRng';
 import type { GameState, LivePlayer } from './pbpTypes';
 import { SIM_CONFIG } from '../../config/constants';
 import { REGULATION_PERIODS } from './periodRules';
@@ -38,7 +39,7 @@ export function decideFoulStrategy(state: GameState): FoulStrategyPlan | null {
 
     // 받는 선수 — 자유투 능력치 가중(공격 팀이 자유투 좋은 선수에게 공을 준다)
     const weights = off.onCourt.map(p => Math.pow(Math.max(1, p.attr.ft) / 100, C.RECEIVER_FT_EXP));
-    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+    let r = rnd() * weights.reduce((a, b) => a + b, 0);
     let target = off.onCourt[off.onCourt.length - 1];
     for (let i = 0; i < off.onCourt.length; i++) { r -= weights[i]; if (r <= 0) { target = off.onCourt[i]; break; } }
 
@@ -47,6 +48,6 @@ export function decideFoulStrategy(state: GameState): FoulStrategyPlan | null {
     const fouler = [...pool].sort((a, b) => a.pf - b.pf || a.ovr - b.ovr)[0];
 
     const [lo, hi] = C.TIME;
-    const time = Math.min(state.gameClock, lo + Math.floor(Math.random() * (hi - lo + 1)));
+    const time = Math.min(state.gameClock, lo + Math.floor(rnd() * (hi - lo + 1)));
     return { kind, fouler, target, time };
 }

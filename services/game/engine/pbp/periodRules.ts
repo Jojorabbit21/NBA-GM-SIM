@@ -2,6 +2,7 @@
 // - 정규 4쿼터 × 12분, 연장 5분 × 최대 MAX_OVERTIME_PERIODS회 — simSettings.overtimeEnabled일 때만(기본 off)
 // - 경기 경과초, 로테이션 표·전술 타임라인(48칸) 분 인덱스, 팀파울 자유투 기준, 결승 공격 판정, 점프볼
 // 점프볼만 Math.random을 쓰고 나머지는 순수 함수. 서버 미러: server/src/shared/engine/pbp/periodRules.ts
+import { rnd } from '../../../../utils/engineRng';
 import type { GameState, TeamState, LivePlayer } from './pbpTypes';
 
 export const QUARTER_SEC = 720;
@@ -107,5 +108,5 @@ export function resolveJumpBall(state: GameState): JumpBallResult {
     const awayJumper = jumperOf(state.away);
     const diff = jumpScore(homeJumper) - jumpScore(awayJumper);
     const pHome = Math.min(JUMP_BALL.MAX_P, Math.max(JUMP_BALL.MIN_P, 1 / (1 + Math.exp(-diff / JUMP_BALL.SCALE))));
-    return { winner: Math.random() < pHome ? 'home' : 'away', homeJumper, awayJumper };
+    return { winner: rnd() < pHome ? 'home' : 'away', homeJumper, awayJumper };
 }

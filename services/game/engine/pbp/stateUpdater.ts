@@ -1,4 +1,6 @@
 
+import { rnd } from '../../../../utils/engineRng';
+import { defIntensityOf } from './playerInstructions';
 import { GameState, TeamState } from './pbpTypes';
 import { calculateIncrementalFatigue, calculateRecovery } from '../fatigueSystem';
 import { formatTime } from './timeEngine';
@@ -33,7 +35,10 @@ export function updateOnCourtStates(state: GameState, timeTaken: number) {
             const __lvl = team.tactics.sliders.fullCourtPress;
             const __effLvl = team !== pressingTeam ? 1
                 : (p.position === 'C' || p.position === 'PF') ? 1 + (__lvl - 1) * pressCfg.DRAIN_BIG_SHARE : __lvl;
-            const __fatigueSliders = __effLvl === __lvl ? team.tactics.sliders : { ...team.tactics.sliders, fullCourtPress: __effLvl };
+            // [2026-12-02] 압박 지침 — 체력 소모도 그 선수의 수비 강도로 계산한다
+            const __effInt = defIntensityOf(team, p);
+            const __fatigueSliders = (__effLvl === __lvl && __effInt === team.tactics.sliders.defIntensity) ? team.tactics.sliders
+                : { ...team.tactics.sliders, fullCourtPress: __effLvl, defIntensity: __effInt };
             const fatigueRes = calculateIncrementalFatigue(
                 p,
                 timeTaken,
@@ -57,7 +62,7 @@ export function updateOnCourtStates(state: GameState, timeTaken: number) {
                 const grade = pickInjuryGrade(dur, majorFreq);
 
                 const severity = grade.severity;
-                const type = grade.injuries[Math.floor(Math.random() * grade.injuries.length)];
+                const type = grade.injuries[Math.floor(rnd() * grade.injuries.length)];
                 const duration = pickWeighted(grade.durations, dur);
 
                 p.health = 'Injured';

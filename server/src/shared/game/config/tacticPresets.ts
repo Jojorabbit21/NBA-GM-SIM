@@ -1,3 +1,4 @@
+// AUTO-GENERATED from services/game/config/tacticPresets.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
 import { TacticalSliders } from '../../types.ts';
 

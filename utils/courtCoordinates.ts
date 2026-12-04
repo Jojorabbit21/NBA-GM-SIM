@@ -1,5 +1,6 @@
 
 // NBA Court Dimensions (in feet)
+import { rnd } from './engineRng';
 export const COURT_WIDTH = 94;
 export const COURT_HEIGHT = 50;
 export const HOOP_X_LEFT = 5.25; // 4ft from baseline + 15 inches to center
@@ -26,7 +27,7 @@ interface Point {
  * @param bias Strength of the pull towards 0 (higher = closer to line). 2~3 is realistic.
  */
 function getBiasedOffset(maxOffset: number, bias: number = 3): number {
-    const rand = Math.random();
+    const rand = rnd();
     // Use power function to skew distribution towards 0
     // x^3 curve: 0.1->0.001, 0.9->0.72.
     // We want the opposite: low input -> low output, but densely.
@@ -60,8 +61,8 @@ export function generateShotCoordinate(zone: ShotZone, side: CourtSide = 'Left')
             case 'Rim':
                 // Restricted Area (0-4ft)
                 // High density very close to hoop
-                const rRim = Math.random() * RESTRICTED_AREA_RADIUS;
-                const thetaRim = Math.random() * 2 * Math.PI;
+                const rRim = rnd() * RESTRICTED_AREA_RADIUS;
+                const thetaRim = rnd() * 2 * Math.PI;
                 x = HOOP_X_LEFT + rRim * Math.cos(thetaRim);
                 y = HOOP_Y_CENTER + rRim * Math.sin(thetaRim);
                 // Clamp to keep it somewhat in front or slight behind, not too far back
@@ -71,8 +72,8 @@ export function generateShotCoordinate(zone: ShotZone, side: CourtSide = 'Left')
             case 'Paint':
                 // Paint area excluding Restricted Area
                 // Box: x [0, 19], y [25-8, 25+8]
-                x = Math.random() * PAINT_LENGTH;
-                y = (HOOP_Y_CENTER - PAINT_WIDTH/2) + Math.random() * PAINT_WIDTH;
+                x = rnd() * PAINT_LENGTH;
+                y = (HOOP_Y_CENTER - PAINT_WIDTH/2) + rnd() * PAINT_WIDTH;
                 
                 // Exclude Restricted Area (Simple box check approximation for performance)
                 const distToHoop = Math.sqrt(Math.pow(x - HOOP_X_LEFT, 2) + Math.pow(y - HOOP_Y_CENTER, 2));
@@ -85,11 +86,11 @@ export function generateShotCoordinate(zone: ShotZone, side: CourtSide = 'Left')
                 // Between Paint and 3PT Line
                 // Generate polar coordinate and clamp radius
                 // Angle: -90 to 90 degrees (facing the basket)
-                const thetaMid = (Math.random() * Math.PI) - (Math.PI / 2);
+                const thetaMid = (rnd() * Math.PI) - (Math.PI / 2);
                 
                 // Min radius: Paint edge (~10ft), Max radius: 3PT line (~23ft)
                 // Bias slightly towards the perimeter (long 2s) or paint (short 2s)? Random is fine.
-                const rMid = 6 + Math.random() * (THREE_POINT_RADIUS - 7); 
+                const rMid = 6 + rnd() * (THREE_POINT_RADIUS - 7); 
                 
                 x = HOOP_X_LEFT + rMid * Math.cos(thetaMid);
                 y = HOOP_Y_CENTER + rMid * Math.sin(thetaMid);
@@ -108,25 +109,25 @@ export function generateShotCoordinate(zone: ShotZone, side: CourtSide = 'Left')
             case '3PT':
                 // Complex 3PT Geometry
                 // Determine sector: Corner (Left/Right) or Arc
-                const sectorRoll = Math.random();
+                const sectorRoll = rnd();
                 
                 if (sectorRoll < 0.15) {
                     // Left Corner 3
                     // x: 0 to 14, y: > 47 (approx 3ft from side)
                     // Realistically, y is between 47 and 50 (boundary).
                     // Shot location: y approx 47.5 to 49.
-                    y = COURT_HEIGHT - (1.5 + Math.random() * 2); // 1.5 to 3.5 ft from edge
-                    x = Math.random() * 14; 
+                    y = COURT_HEIGHT - (1.5 + rnd() * 2); // 1.5 to 3.5 ft from edge
+                    x = rnd() * 14; 
                 } else if (sectorRoll < 0.30) {
                      // Right Corner 3 (which is bottom in our 0-50 Y coord system)
                      // y: < 3
-                     y = 1.5 + Math.random() * 2;
-                     x = Math.random() * 14;
+                     y = 1.5 + rnd() * 2;
+                     x = rnd() * 14;
                 } else {
                     // The Arc
                     // Angle: -70 to 70 degrees roughly (excluding corners)
                     const angleLimit = 1.2; // radians, approx 68 degrees
-                    const theta3 = (Math.random() * 2 * angleLimit) - angleLimit;
+                    const theta3 = (rnd() * 2 * angleLimit) - angleLimit;
                     
                     // Distance: 23.75 + Bias
                     // Most shots are within 2 feet of the line. Some are deep (up to 30ft).
@@ -159,7 +160,7 @@ export function generateShotCoordinate(zone: ShotZone, side: CourtSide = 'Left')
  */
 /** [2026-11-05] 장거리 버저 슛(히브) 좌표 — 골대에서 distFt 떨어진 정면 부근(하프라인 너머 가능, server 미러 참조) */
 export function generateHeaveCoordinate(distFt: number, side: CourtSide = 'Left'): Point {
-    const theta = (Math.random() * 0.5) - 0.25;
+    const theta = (rnd() * 0.5) - 0.25;
     let x = HOOP_X_LEFT + distFt * Math.cos(theta);
     const y = Math.max(2, Math.min(COURT_HEIGHT - 2, HOOP_Y_CENTER + distFt * Math.sin(theta)));
     x = Math.min(COURT_WIDTH - 2, x);

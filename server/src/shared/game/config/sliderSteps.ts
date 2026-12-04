@@ -1,3 +1,4 @@
+// AUTO-GENERATED from services/game/config/sliderSteps.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
 export interface SliderStep {
     value: number;

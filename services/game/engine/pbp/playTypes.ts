@@ -1,10 +1,12 @@
 
+import { rnd } from '../../../../utils/engineRng';
 import { PlayType, TacticalSliders } from '../../../../types';
 import { LivePlayer, TeamState } from './pbpTypes';
 import { getContextualMultiplier, getTeamOptionRanks, getTopOptionGap, calculateScoringGravity } from './usageSystem';
 import { SIM_CONFIG } from '../../config/constants';
 import { calculateScreenerPhysique } from './archetypeSystem';
 import { POST_MATCHUP } from './postMatchup';
+import { catchWeightMult, usageWeightMult, playStyleOf } from './playerInstructions';
 
 // [2026-09-10] 팀 전체 1~5옵션(gravity 기반, getTeamOptionRanks) 배율 — 가드 1옵션 실제 기능 문제
 // 대응. 로컬 플레이타입 criteria(usageMultiplier, 최대 7.3배 스프레드)를 압도하지 않도록 완만하게
@@ -95,13 +97,13 @@ function transitionFinishScore(p: LivePlayer): number {
 }
 
 /** [2026-10-28] 운반자가 앞서 뛴 러너에게 패스할 확률 — 운반자 패스 능력·playStyle 마인드·러너 대비 본인 마무리 능력 */
-function transitionRunnerPassChance(handler: LivePlayer, runner: LivePlayer): number {
+function transitionRunnerPassChance(handler: LivePlayer, runner: LivePlayer, playStyle: number = handler.tendencies?.playStyle ?? 0): number {
     const c = SIM_CONFIG.TRANSITION_FLOW;
     const passNorm = Math.max(0, Math.min(1, ((handler.attr.passVision + handler.attr.passAcc) / 2 - 40) / 59));
     const passFactor = c.PASS_FACTOR_MIN + (c.PASS_FACTOR_MAX - c.PASS_FACTOR_MIN) * passNorm;
     const ratio = transitionFinishScore(runner) / Math.max(1, transitionFinishScore(handler));
     const finishFactor = Math.max(c.FINISH_FACTOR_MIN, Math.min(c.FINISH_FACTOR_MAX, Math.pow(ratio, c.FINISH_RATIO_EXP)));
-    const chance = c.RUNNER_PASS_BASE * passFactor * kickoutMindset(handler.tendencies?.playStyle ?? 0) * finishFactor;
+    const chance = c.RUNNER_PASS_BASE * passFactor * kickoutMindset(playStyle) * finishFactor;
     return Math.max(c.RUNNER_PASS_MIN, Math.min(c.RUNNER_PASS_MAX, chance));
 }
 
@@ -183,7 +185,7 @@ export function selectZone(
         return zones.reduce((best, z) => zoneRating[z] > zoneRating[best] ? z : best, zones[0]);
     }
 
-    let r = Math.random() * total;
+    let r = rnd() * total;
     for (const { zone, score } of scored) {
         r -= score;
         if (r <= 0) return zone;
@@ -246,7 +248,7 @@ export function resolveFinish(
         // strength는 덩크 결과 단계(DUNK_STR_RESIST 블락 저항, calculateMatchupGap 몸싸움)에서만 반영(docs/history/dev-log.md).
         const dunkShare = rimDunkShare(actor, situation);
         if (zone === 'Rim') {
-            return { zone: 'Rim', shotType: Math.random() < dunkShare ? 'Dunk' : 'Layup' };
+            return { zone: 'Rim', shotType: rnd() < dunkShare ? 'Dunk' : 'Layup' };
         }
         // zone 미지정(풋백): 림 몫을 덩크/레이업으로 나눠 다른 존 후보와 함께 추첨
         const rimWeight = Math.max(1, Math.max(actor.attr.layup, actor.attr.dunk) - B);
@@ -309,7 +311,7 @@ export function resolveFinish(
             ? { zone: 'Paint', shotType: 'Floater' }
             : { zone: 'Rim', shotType: 'Layup' };
     }
-    let r = Math.random() * total;
+    let r = rnd() * total;
     for (const opt of options) {
         r -= opt.weight;
         if (r <= 0) return { zone: opt.zone, shotType: opt.shotType };
@@ -331,7 +333,7 @@ export function finishPostUp(
     forcedProb = 0,
 ): { zone: PlayContext['preferredZone'], shotType: PlayContext['shotType'], forced?: boolean } {
     const postZone = selectZone(['Rim', 'Paint', 'Mid'], actor, sliders, zoneMult, SIM_CONFIG.POST_SELECTION.THREE_FOLD_TO_MID);
-    if (forcedProb > 0 && postZone !== 'Rim' && postZone !== 'Paint' && Math.random() < forcedProb) {
+    if (forcedProb > 0 && postZone !== 'Rim' && postZone !== 'Paint' && rnd() < forcedProb) {
         return { zone: 'Mid', shotType: 'Fadeaway', forced: true };
     }
     // [2026-11-06] 미드도 resolveFinish로 — 자격 선수(postPlay·mid·closeShot)는 Jumper/Fadeaway 추첨, 나머지는 Jumper
@@ -374,7 +376,9 @@ export function resolvePlayAction(
         //   볼 소유 성향 = 공을 쥐는 비중: 공을 쥐는 역할(shooter·abs·handler)에 그대로, 받는 역할·스크리너에 반대로 곱한다.
         //   슛·패스 선호 = 쥐었을 때 슛이냐 패스냐: 슛하는 역할에 (1 + ps×K), 공을 쥔 패서에 (1 − ps×K), 스크리너 선정에는 쓰지 않는다.
         role: 'shooter' | 'handler' | 'screener' | 'receiver' | 'spot' | 'abs' = 'shooter',
-        eligibleFilter?: (p: LivePlayer) => boolean
+        eligibleFilter?: (p: LivePlayer) => boolean,
+        // [2026-12-04] 선수 지침 — 최종 가중치에 곱하는 배율(받는 슛 지침). 순위·옵션 배율 계산에는 들어가지 않는다. 없으면 이전과 같은 계산
+        weightMult?: (p: LivePlayer) => number
     ) => {
         const isPasser = role === 'handler' || role === 'screener';
         const roleSplit = SIM_CONFIG.PLAY_SELECTION.ROLE_SPLIT;   // false = 이전 동작(패서·스크리너 구분 없음)
@@ -435,9 +439,11 @@ export function resolvePlayAction(
 
             // [SaveTendency] playStyle: role 기반 통합 배율 (슈터 vs 패서)
             // pass-first(-1)면 패서 픽 가중치↑·슈터 픽 가중치↓, shoot-first(+1)는 반대
-            const ps = p.tendencies?.playStyle ?? 0;
+            // [2026-12-04] 선수 지침 ② 슛·패스 — 공을 쥔 역할(직접 마무리하는 주도자 abs, 공을 쥔 패서 handler)은 지침을 더한 값, 받는 역할은 원래 성향
+            const ps = (role === 'abs' || role === 'handler') ? playStyleOf(team, p) : (p.tendencies?.playStyle ?? 0);
             const psCfg = SIM_CONFIG.PLAY_SELECTION;
             weight *= !isPasser ? (1 + ps * psCfg.PLAYSTYLE_SHOOTER_K) : (roleSplit && role === 'screener') ? 1 : (1 - ps * psCfg.PLAYSTYLE_PASSER_K);
+            if (weightMult) weight *= weightMult(p);
 
             return { p, weight: Math.max(0.01, weight) };
         });
@@ -454,7 +460,7 @@ export function resolvePlayAction(
         const totalWeight = candidates.reduce((sum, c) => sum + c.weight, 0);
 
         // 3. Random Pick (Roulette Wheel)
-        let random = Math.random() * totalWeight;
+        let random = rnd() * totalWeight;
 
         for (const c of candidates) {
             random -= c.weight;
@@ -489,11 +495,19 @@ export function resolvePlayAction(
         const mn = Math.min(...players.map(q => Math.max(1, q.archetypes.spacer)));
         return (p: LivePlayer) => c(p) * Math.pow(mn / Math.max(1, p.archetypes.spacer), SS.CUT_SHOOT_OPEN_POW);
     };
+    // [2026-12-04] 선수 지침 ③ 받는 슛 — 코트 위에 지침을 받은 선수가 있을 때만 배율 함수를 넘긴다(없으면 undefined = 이전과 같은 계산).
+    //   적용: 캐치앤슛 슈터 · 드라이브앤킥/포스트업/롤맨 킥아웃/블리츠 탈출 패스 수신 · 속공 트레일러 · 오프볼 스크린 슈터 · 핸드오프 수신 (docs/plan/player-instructions-plan.md)
+    const catchMult = players.some(p => (team.tactics.playerInstructions?.[p.playerId]?.catchShot ?? 0) !== 0) ? (p: LivePlayer) => catchWeightMult(team, p) : undefined;
+    // [2026-12-04] 선수 지침 ① 공격 비중 — 공을 쥐는 장면의 선정 가중치에 배율. 적용: 아이솔·픽앤롤 핸들러·포스트업 주도자, 패서 선정 전부(pickPasser),
+    //   핸드오프 허브, 속공 운반자. 코트 위에 지침을 받은 선수가 없으면 undefined(이전과 같은 계산)
+    const usageMult = players.some(p => (team.tactics.playerInstructions?.[p.playerId]?.usage ?? 0) !== 0) ? (p: LivePlayer) => usageWeightMult(team, p) : undefined;
     const pickPasser = (criteria: (p: LivePlayer) => number, excludeId?: string) => {
         return pickWeightedActor(
             p => criteria(p) * Math.pow(p.attr.passVision * p.attr.passIq / 2500, 1.5),
             excludeId,
-            'handler'
+            'handler',
+            undefined,
+            usageMult
         );
     };
 
@@ -507,6 +521,20 @@ export function resolvePlayAction(
         return players.some(p => p.playerId !== excludeId && ok(p)) ? ok : undefined;
     };
 
+    // [2026-12-02] 선수 지침 ④ 스크리너 지정 — 주 스크리너(1)가 후보에 있으면 그 선수들끼리만, 없으면 '스크린 안 섬'(-1)을 뺀 나머지끼리 뽑는다.
+    // 자격(체격·포지션)은 그대로 먼저 거른다. 지정이 하나도 없으면 받은 필터를 그대로 돌려준다(이전 동작).
+    // 적용: 픽앤롤 스크리너 · 롤맨 · 팝퍼 · 오프볼 스크리너 (docs/plan/player-instructions-plan.md)
+    const screenInst = (p: LivePlayer) => team.tactics.playerInstructions?.[p.playerId]?.screen ?? 0;
+    const hasScreenInst = players.some(p => screenInst(p) !== 0);
+    const screenPick = (excludeId: string | undefined, eligible?: (p: LivePlayer) => boolean): ((p: LivePlayer) => boolean) | undefined => {
+        if (!hasScreenInst) return eligible;
+        const ok = (p: LivePlayer) => !eligible || eligible(p);
+        const cand = players.filter(p => p.playerId !== excludeId && ok(p));
+        if (cand.some(p => screenInst(p) === 1)) return p => ok(p) && screenInst(p) === 1;
+        if (cand.some(p => screenInst(p) !== -1)) return p => ok(p) && screenInst(p) !== -1;
+        return eligible;
+    };
+
     // [2026-10-24] 블리츠 패스아웃 — possessionHandler가 블리츠 트랩 탈출 성공 시 resolvePlayAction(..., 'PnR_Handler', ..., { handler, screener })로
     // 다시 호출해 받는 컨텍스트. 스크리너(SIM_CONFIG.BLITZ.SCREENER_SHARE) = 4대3 롤/팝(스크리너 존 성향), 나머지 = 핸들러·스크리너를 뺀
     // 팀원 중 spacer 가중 선정(노마크). 통계는 PnR_Handler + isKickout(핸들러 어시스트 0.9).
@@ -515,7 +543,7 @@ export function resolvePlayAction(
         const pkCfg = SIM_CONFIG.PNR_HANDLER_KICKOUT;
         const passIqBonus = Math.max(0, (handler.attr.passIq - pkCfg.PASSIQ_BONUS_NEUTRAL) / 30 * pkCfg.PASSIQ_BONUS_SCALE);
         const others = players.filter(p => p.playerId !== handler.playerId && p.playerId !== screenerP.playerId);
-        if (others.length === 0 || Math.random() < bCfg.SCREENER_SHARE) {
+        if (others.length === 0 || rnd() < bCfg.SCREENER_SHARE) {
             const sZone = selectZone(['Rim', 'Paint', 'Mid', '3PT'], screenerP, sliders);
             if (sZone === 'Rim' || sZone === 'Paint') {
                 const { zone, shotType } = resolveFinish(screenerP, 'roll', sliders, sZone, 'open');
@@ -526,7 +554,7 @@ export function resolvePlayAction(
                 shotType: sZone === '3PT' ? 'CatchShoot' : 'Jumper',
                 bonusHitRate: SIM_CONFIG.PNR_COVERAGE.BLITZ_POP_BONUS + passIqBonus, isKickout: true, blitzTarget: 'screener' };
         }
-        const target = pickWeightedActor(openW(p => p.archetypes.spacer), handler.playerId, 'spot', p => p.playerId !== screenerP.playerId);
+        const target = pickWeightedActor(openW(p => p.archetypes.spacer), handler.playerId, 'spot', p => p.playerId !== screenerP.playerId, catchMult);
         const tZone = selectZone(['3PT', 'Mid', 'Paint', 'Rim'], target, sliders);
         if (tZone === 'Rim' || tZone === 'Paint') {
             const { zone, shotType } = resolveFinish(target, 'post', sliders, tZone, 'created');
@@ -542,7 +570,7 @@ export function resolvePlayAction(
         case 'Iso': {
             // Best Iso Scorer (Handling + Agility + Shot Creation)
             // [2026-11-13] 아이솔 슈터 = 아이솔 점수(핸들링 25%·득점력 75%, 체력 경기 시작 고정)의 절대값 가중 — 이전: isoScorer + handler×0.5 순위 가중
-            const actor = pickWeightedActor(absWeight(isoCreationScore, SS.ISO_ABS_BASE, SS.ISO_ABS_POW), undefined, 'abs');
+            const actor = pickWeightedActor(absWeight(isoCreationScore, SS.ISO_ABS_BASE, SS.ISO_ABS_POW), undefined, 'abs', undefined, usageMult);
 
             // [2026-10-28] Iso 선택 시점 킥아웃 폐지(사용자 결정) — Iso는 1대1 플레이로 남기고, 더블팀(헬프 성공)이 왔을 때만
             // possessionHandler 2.55 헬프 킥아웃이 패스 여부를 판정한다(패스 능력 × playStyle 마인드).
@@ -575,12 +603,12 @@ export function resolvePlayAction(
             // 그대로 쓰이므로 여기서만 조합을 바꿈.
             if (blitz) return resolveBlitzPassOut(blitz.handler, blitz.screener);
             // [2026-11-13] PnR 핸들러 = √(볼 핸들링 × isoScorer)의 절대값 가중 — 이전: isoScorer + handler×0.5 순위 가중
-            const actor = pickWeightedActor(absWeight(pnrCreationScore, SS.PNR_ABS_BASE, SS.PNR_ABS_POW), undefined, 'abs');
+            const actor = pickWeightedActor(absWeight(pnrCreationScore, SS.PNR_ABS_BASE, SS.PNR_ABS_POW), undefined, 'abs', undefined, usageMult);
 
             // [2026-10-24] 커버리지 무관 "더블팀 유도 후 킥아웃" 폐지 — 더블팀은 블리츠 커버리지에서만 일어난다(사용자 결정).
             // 블리츠 트랩 판정·패스아웃은 possessionHandler(resolveBlitzTrap) → resolveBlitzPassOut.
 
-            const screener = pickWeightedActor(p => p.archetypes.screener + p.archetypes.roller * 0.5, actor.playerId, 'screener', screenEligible(actor.playerId));
+            const screener = pickWeightedActor(p => p.archetypes.screener + p.archetypes.roller * 0.5, actor.playerId, 'screener', screenPick(actor.playerId, screenEligible(actor.playerId)));
 
             // 4존 선택: 핸들러 풀업 or 스크린 후 드라이브.
             const zone = selectZone(['3PT', 'Mid', 'Paint', 'Rim'], actor, sliders, undefined, SS.PULLUP_THREE_FOLD);   // [2026-11-13] 풀업: 3점 성향 일부를 미드로
@@ -609,8 +637,8 @@ export function resolvePlayAction(
             const rollWeights = SIM_CONFIG.POSITION_WEIGHT.PNR_ROLL;
             const screener = pickWeightedActor(
                 p => (p.archetypes.roller + p.archetypes.screener * 0.5) * (rollWeights[p.position] ?? 0),
-                undefined, 'shooter',
-                p => (rollWeights[p.position] ?? 0) > 0
+                undefined, SIM_CONFIG.PLAY_SELECTION.SCREEN_FINISHER_ROLE,
+                screenPick(undefined, p => (rollWeights[p.position] ?? 0) > 0)
             );
 
             // [2026-07-31] 더블팀 유도 후 킥아웃 — POST_KICKOUT과 동일 구조, PROB_MAX만 절반(0.20).
@@ -621,11 +649,11 @@ export function resolvePlayAction(
                 (rollPassing - prkCfg.PASSING_MIN) / (prkCfg.PASSING_MAX - prkCfg.PASSING_MIN)));
             let rollKickChance = prkCfg.PROB_MIN + (prkCfg.PROB_MAX - prkCfg.PROB_MIN) * Math.pow(rollPassingNorm, prkCfg.CURVE_EXPONENT);
             // [2026-07-31] playStyle 보정 소급 적용 (Iso/PnR_Handler와 동일 패턴)
-            const rollPs = screener.tendencies?.playStyle ?? 0;
+            const rollPs = playStyleOf(team, screener);   // [2026-12-04] 선수 지침 ② 반영
             rollKickChance *= kickoutMindset(rollPs) * SIM_CONFIG.HELP_KICKOUT.PRE_ROLL_SCALE;
 
-            if (Math.random() < rollKickChance) {
-                const kickTarget = pickWeightedActor(openW(p => p.archetypes.spacer), screener.playerId, 'spot');
+            if (rnd() < rollKickChance) {
+                const kickTarget = pickWeightedActor(openW(p => p.archetypes.spacer), screener.playerId, 'spot', undefined, catchMult);
                 const passIqBonus = Math.max(0,
                     (screener.attr.passIq - prkCfg.PASSIQ_BONUS_NEUTRAL) / 30 * prkCfg.PASSIQ_BONUS_SCALE);
 
@@ -696,8 +724,8 @@ export function resolvePlayAction(
                         p.zonePref.three / SIM_CONFIG.ZONE_SELECTION.ZONE_PREF_THRESHOLD));
                     return p.archetypes.popper * (popEligible[p.position] ?? 0) * threePenalty;
                 },
-                undefined, 'shooter',
-                popFilter
+                undefined, SIM_CONFIG.PLAY_SELECTION.SCREEN_FINISHER_ROLE,
+                screenPick(undefined, popFilter)
             );
             const handler = pickPasser(p => p.archetypes.handler, popper.playerId);
             // [2026-10-18] 팝아웃 구역을 3점 고정 → 팝퍼 본인 구역 성향(3PT vs Mid) + 팀 shot_3pt/shot_mid
@@ -727,7 +755,7 @@ export function resolvePlayAction(
             const postPhysW = SIM_CONFIG.POST_SELECTION.PHYSIQUE_WEIGHT;
             // [2026-11-13] 포스트업 슈터 = 포스트 기술^0.7 × 체격^0.3의 절대값 가중 — 이전: postScorer·체격 선형 혼합 순위 가중
             void postPhysW;
-            const actor = pickWeightedActor(absWeight(postScore, SS.POST_ABS_BASE, SS.POST_ABS_POW), undefined, 'abs');
+            const actor = pickWeightedActor(absWeight(postScore, SS.POST_ABS_BASE, SS.POST_ABS_POW), undefined, 'abs', undefined, usageMult);
 
             // [2026-07-31] 더블팀 유도 후 킥아웃 — postScorer vs postPassing 비율 방식은 같은
             // 0~99 스케일이라 순수 스코어러(샤킬 등)도 킥아웃률이 40%에 육박하는 문제가 있었음
@@ -739,12 +767,12 @@ export function resolvePlayAction(
                 (postPassing - pkCfg.PASSING_MIN) / (pkCfg.PASSING_MAX - pkCfg.PASSING_MIN)));
             let kickChance = pkCfg.PROB_MIN + (pkCfg.PROB_MAX - pkCfg.PROB_MIN) * Math.pow(passingNorm, pkCfg.CURVE_EXPONENT);
             // [2026-07-31] playStyle 보정 소급 적용 (Iso/PnR_Handler와 동일 패턴)
-            const postPs = actor.tendencies?.playStyle ?? 0;
+            const postPs = playStyleOf(team, actor);   // [2026-12-04] 선수 지침 ② 반영
             kickChance *= kickoutMindset(postPs) * SIM_CONFIG.HELP_KICKOUT.PRE_ROLL_SCALE;
 
-            if (Math.random() < kickChance) {
+            if (rnd() < kickChance) {
                 // 킥아웃 확정 — 오픈 슈터에게 패스, actor를 교체하고 포스트 선수는 어시스트 후보로
-                const kickTarget = pickWeightedActor(openW(p => p.archetypes.spacer), actor.playerId, 'spot');
+                const kickTarget = pickWeightedActor(openW(p => p.archetypes.spacer), actor.playerId, 'spot', undefined, catchMult);
                 // passIq 기반 성공률 보너스 (DriveKick의 driveBonus와 동일 패턴)
                 const passIqBonus = Math.max(0,
                     (actor.attr.passIq - pkCfg.PASSIQ_BONUS_NEUTRAL) / 30 * pkCfg.PASSIQ_BONUS_SCALE);
@@ -788,7 +816,7 @@ export function resolvePlayAction(
             // [2026-11-13] 패서(볼 핸들러 점수)를 먼저 고르고, 슈터는 나머지 4명 중 스팟업 계열(순위표 없음 + 득점 위협 기준 오픈도)
             const csPasser = pickPasser(bhScore);
             const actor = pickWeightedActor(openW(p => p.archetypes.spacer * Math.max(0.05, Math.min(1.0,
-                p.zonePref.three / SIM_CONFIG.ZONE_SELECTION.ZONE_PREF_THRESHOLD))), csPasser.playerId, 'spot');
+                p.zonePref.three / SIM_CONFIG.ZONE_SELECTION.ZONE_PREF_THRESHOLD))), csPasser.playerId, 'spot', undefined, catchMult);
             const passer = csPasser;
 
             // [2026-07] 캐치앤슛은 3점 전용으로 고정 — 미드/페인트/림까지 포함하면 실제 현대
@@ -818,13 +846,13 @@ export function resolvePlayAction(
             const actor = pickWeightedActor(shootOpen(cutScore), cutPasser.playerId, 'spot');
             const passer = cutPasser;
             // [2026-10-30] 컷 = 림으로 최단거리 돌격 — 개인 존 성향 대신 고정 비율(림 CUT.RIM_SHARE, 나머지 페인트), 미드 풀업 없음
-            const cutZone: 'Rim' | 'Paint' = Math.random() < SIM_CONFIG.CUT.RIM_SHARE ? 'Rim' : 'Paint';
+            const cutZone: 'Rim' | 'Paint' = rnd() < SIM_CONFIG.CUT.RIM_SHARE ? 'Rim' : 'Paint';
             const { zone, shotType } = resolveFinish(actor, 'drive', sliders, cutZone, 'open');
             return { playType, actor, secondaryActor: passer, preferredZone: zone, shotType, bonusHitRate: 0.03 };
         }
         case 'Handoff': {
             // Shooter getting ball from Big
-            const actor = pickWeightedActor(p => p.archetypes.spacer + p.archetypes.driver * 0.5);
+            const actor = pickWeightedActor(p => p.archetypes.spacer + p.archetypes.driver * 0.5, undefined, SIM_CONFIG.PLAY_SELECTION.HANDOFF_RECEIVER_ROLE, undefined, catchMult);
             // [2026-07-29] 기존 screener(체격만)는 무톰보/드러먼드/고베어 같은 손기술 최악의 림프로텍터가
             // 요키치/사보니스 같은 진짜 플레이메이킹 허브 빅보다 위로 뽑히는 왜곡이 있었다(실측: 요키치
             // hands98/passIq98인데 12위, 고베어 hands48/passIq52인데 11위). Handoff는 순수 스크린이
@@ -837,7 +865,8 @@ export function resolvePlayAction(
                 // 아니라 패서 주도 액션이기도 해서 큰 볼핸들러(시몬스·매직) 허브 증가를 수용(사용자 결정).
                 p => (p.attr.passIq * 0.5 + p.attr.hands * 0.5) * Math.pow(p.attr.passVision * p.attr.passIq / 2500, 1.5),
                 actor.playerId, 'handler',
-                screenEligible(actor.playerId)
+                screenEligible(actor.playerId),
+                usageMult
             );
 
             // 핸드오프 후 캐치 → 4존 선택. 존 선호도에 따라 드라이브 가능.
@@ -870,10 +899,10 @@ export function resolvePlayAction(
                 // 그랩 앤 고(수비 리바운드·스틸) = 패스 없음 → 본인 마무리 시 어시스트 없음(사용자 결정)
                 outletPasser = undefined;
             } else if (entryPlayer && SIM_CONFIG.TRANSITION_FLOW.ENABLED) {
-                actor = pickWeightedActor(p => p.attr.spdBall + p.archetypes.handler, entryPlayer.playerId);
+                actor = pickWeightedActor(p => p.attr.spdBall + p.archetypes.handler, entryPlayer.playerId, 'shooter', undefined, usageMult);
                 outletPasser = entryPlayer;
             } else {
-                actor = pickWeightedActor(p => p.attr.spdBall + p.archetypes.handler);
+                actor = pickWeightedActor(p => p.attr.spdBall + p.archetypes.handler, undefined, 'shooter', undefined, usageMult);
                 outletPasser = pickPasser(touchdown, actor.playerId);
             }
             const selfRole: 'grabGo' | 'handler' = grabAndGo ? 'grabGo' : 'handler';
@@ -885,10 +914,10 @@ export function resolvePlayAction(
                 const trPassing = (actor.attr.passVision + actor.attr.passAcc) / 2;
                 const trPassNorm = Math.max(0, Math.min(1, (trPassing - 40) / 59));
                 const trailerChance = Math.min(tsCfg.TRAILER_MAX,
-                    (tsCfg.TRAILER_BASE + tsCfg.TRAILER_PASS_SCALE * trPassNorm) * kickoutMindset(actor.tendencies?.playStyle ?? 0));
-                if (Math.random() < trailerChance) {
+                    (tsCfg.TRAILER_BASE + tsCfg.TRAILER_PASS_SCALE * trPassNorm) * kickoutMindset(playStyleOf(team, actor)));   // [2026-12-04] 선수 지침 ② 반영
+                if (rnd() < trailerChance) {
                     // [2026-10-30] 진짜 슈터 우선 — spacer 하한 초과분의 거듭제곱 가중(이전 spacer 선형: 트레일러 3점의 22%가 센터)
-                    const trailer = pickWeightedActor(p => Math.pow(Math.max(0, p.archetypes.spacer - tsCfg.TRAILER_SPACER_FLOOR), tsCfg.TRAILER_SPACER_POW), actor.playerId, 'receiver');
+                    const trailer = pickWeightedActor(p => Math.pow(Math.max(0, p.archetypes.spacer - tsCfg.TRAILER_SPACER_FLOOR), tsCfg.TRAILER_SPACER_POW), actor.playerId, 'receiver', undefined, catchMult);
                     if (trailer.playerId !== actor.playerId) {
                         return { playType, actor: trailer, secondaryActor: actor, preferredZone: '3PT', shotType: 'CatchShoot', bonusHitRate: 0.04, transitionRole: 'trailer' };
                     }
@@ -912,7 +941,7 @@ export function resolvePlayAction(
                 (entryPlayer && !grabAndGo) ? (p => p.playerId !== entryPlayer.playerId) : undefined,
             );
             if (SIM_CONFIG.TRANSITION_FLOW.ENABLED && runner.playerId !== actor.playerId
-                && Math.random() < transitionRunnerPassChance(actor, runner)) {
+                && rnd() < transitionRunnerPassChance(actor, runner, playStyleOf(team, actor))) {
                 const rz = selectZone(['Paint', 'Rim'], runner, sliders);
                 const { zone, shotType } = resolveFinish(runner, 'drive', sliders, rz, 'open');
                 return { playType, actor: runner, secondaryActor: actor, preferredZone: zone, shotType, bonusHitRate: 0.04, transitionRole: 'runner' };
@@ -947,38 +976,38 @@ export function resolvePlayAction(
             // 1. 슈터: 스크린을 활용하는 캐치앤슛 전문가
             // [2026-11-13] 패서(볼 핸들러 점수) 먼저, 슈터 = 받는 플레이(오프스크린 점수)
             const obsPasser = pickPasser(bhScore);
-            const actor = pickWeightedActor(offScreenScore, obsPasser.playerId, 'receiver');
+            const actor = pickWeightedActor(offScreenScore, obsPasser.playerId, 'receiver', undefined, catchMult);
             // 2. 스크리너: 오프볼 스크린 퀄리티 (피지컬 기반)
             // [2026-07-29] role 파라미터 누락 버그 수정 — 기본값('shooter')이 적용돼서 옵션랭크
             // 배율/볼도미넌스(반전 없음)/playStyle(슛선호 유리)가 전부 스크리너 역할에 안 맞게
             // 적용되고 있었음. Handoff의 big, PnR_Handler의 screener와 동일하게 패서 계열로 통일. [2026-11-16] 스크리너는 'screener' 역할(볼 소유 성향 반대, 슛·패스 선호 미적용)
-            const screener = pickWeightedActor(p => p.archetypes.screener, actor.playerId, 'screener');
+            const screener = pickWeightedActor(p => p.archetypes.screener, actor.playerId, 'screener', screenPick(actor.playerId));
             // 3. 패서: 스크린 후 오픈된 슈터를 찾아 패스 (어시스트 담당)
             const passer = obsPasser;
 
             // 스크린 퀄리티 → bonusHitRate 보정
             // screener 아키타입 50 기준, 0~100 범위 → 0.00~0.02 보너스
-            const screenBonus = Math.max(0, (screener.archetypes.screener - 50) / 50 * 0.02);
+            const screenBonus = SIM_CONFIG.SCREEN.OFFBALL_JUDGED ? 0 : 0.02 + Math.max(0, (screener.archetypes.screener - 50) / 50 * 0.02);   // [2026-12-02] 판정을 쓰면 기본 보너스·체격 보너스 모두 없음(스크린 판정이 대신한다)
 
             // [Play Redirect] 존 선호도에 따라 스크린 후 컬 드라이브 가능
             const obsZone = selectZone(['3PT', 'Mid', 'Paint', 'Rim'], actor, sliders);
             if (obsZone === 'Rim' || obsZone === 'Paint') {
                 const { zone: finishZone, shotType } = resolveFinish(actor, 'drive', sliders, obsZone, 'created');
-                return { playType, actor, secondaryActor: passer, screener, preferredZone: finishZone, shotType, bonusHitRate: 0.02 + screenBonus, drivers: [actor] };
+                return { playType, actor, secondaryActor: passer, screener, preferredZone: finishZone, shotType, bonusHitRate: screenBonus, drivers: [actor] };
             }
             return {
                 playType, actor, secondaryActor: passer,
                 screener,
                 preferredZone: obsZone,
                 shotType: obsZone === '3PT' ? 'CatchShoot' : 'Jumper',
-                bonusHitRate: 0.02 + screenBonus
+                bonusHitRate: screenBonus
             };
         }
         case 'DriveKick': {
             // 드라이브 킥아웃: 드라이버가 침투 후 외곽 슈터에게 패스
             // [2026-11-13] 드라이버 먼저, 킥아웃 수신자 = 스팟업 계열(순위표 없음 + 득점 위협 기준 오픈도)
             const driver = pickPasser(p => p.archetypes.driver + p.archetypes.handler * 0.3);
-            const actor = pickWeightedActor(openW(p => p.archetypes.spacer + p.attr.out * 0.3), driver.playerId, 'spot');
+            const actor = pickWeightedActor(openW(p => p.archetypes.spacer + p.attr.out * 0.3), driver.playerId, 'spot', undefined, catchMult);
 
             // 드라이버 퀄리티 → bonusHitRate 보정
             // 침투력 (speed, agility, handling) + 킥아웃 패스 (passVision, passAcc)
@@ -991,7 +1020,7 @@ export function resolvePlayAction(
             // 이건 드라이버 본인의 침투/패스 성향과 무관한 엉뚱한 기준이었다. 드라이버의 침투력
             // 대 킥아웃 패스력 비율로 직접 결정하도록 분리.
             const keepChance = penetration / (penetration + kickPass);
-            if (Math.random() < keepChance) {
+            if (rnd() < keepChance) {
                 // 드라이버가 직접 마무리 → actor를 driver로 교체, 어시스트 없음 (드라이버 본인 존 선호도 사용)
                 const driveZone = selectZone(['Rim', 'Paint'], driver, sliders) as 'Rim' | 'Paint';
                 const { zone: finishZone, shotType } = resolveFinish(driver, 'drive', sliders, driveZone, 'created');
@@ -1013,7 +1042,7 @@ export function resolvePlayAction(
             };
         }
         default: {
-            const actor = players[Math.floor(Math.random() * players.length)];
+            const actor = players[Math.floor(rnd() * players.length)];
             return { playType: 'Iso', actor, preferredZone: 'Mid', shotType: 'Jumper', bonusHitRate: 0 };
         }
     }

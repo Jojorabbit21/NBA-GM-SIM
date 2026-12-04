@@ -1,3 +1,4 @@
+import { rnd } from '../../../../utils/engineRng';
 import type { GameState, LivePlayer } from './pbpTypes';
 import { SIM_CONFIG } from '../../config/constants';
 import { REGULATION_PERIODS } from './periodRules';
@@ -31,7 +32,7 @@ export function decideEndOfPeriodShot(state: GameState): EndShotPlan | null {
     if (frontcourt) return T <= C.FAR_MAX ? { kind: 'catchShoot' } : null;
 
     if (T > C.HALF_MAX) return { kind: 'rush' };
-    if (T <= 1 && Math.random() < C.EXPIRE_AT_ONE) return { kind: 'expire' };
+    if (T <= 1 && rnd() < C.EXPIRE_AT_ONE) return { kind: 'expire' };
     const band: 'far' | 'half' = T <= C.FAR_MAX ? 'far' : 'half';
     const [lo, hi] = band === 'far' ? C.FAR_DIST : C.HALF_DIST;
     // 던지는 선수 — 공을 받는 핸들러(코트 위 최고 핸들러)
@@ -39,6 +40,6 @@ export function decideEndOfPeriodShot(state: GameState): EndShotPlan | null {
     return {
         kind: 'heave', band, shooter,
         hitProb: band === 'far' ? C.FAR_HIT : C.HALF_HIT,
-        distanceFt: Math.round(lo + Math.random() * (hi - lo)),
+        distanceFt: Math.round(lo + rnd() * (hi - lo)),
     };
 }

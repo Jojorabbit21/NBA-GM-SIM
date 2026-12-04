@@ -1,3 +1,4 @@
+// AUTO-GENERATED from services/game/engine/pbp/substitutionSystem.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
 import { GameState, TeamState, LivePlayer, EjectionReason, isOut } from './pbpTypes.ts';
 import { isOvertimeClutch } from './periodRules.ts';
@@ -10,7 +11,7 @@ const EJECTION_REASON_TEXT: Record<EjectionReason, string> = {
     flagrant:  '플래그런트 퇴장',
     fight:     '싸움 퇴장',
 };
-/** [2026-11-05] 실격(6반칙·테크니컬 2회·플래그런트·싸움) 선수 즉시 교체 요청 — liveEngine이 자유투 전에 실행 (client 미러 참조) */
+/** [2026-11-05] 실격(6반칙·테크니컬 2회·플래그런트·싸움) 선수 즉시 교체 요청 — liveEngine이 자유투 전에 실행 (server 미러 참조) */
 export function buildEjectionSubRequest(p: LivePlayer): SubRequestV2 {
     return { outPlayer: p, reason: EJECTION_REASON_TEXT[p.ejectionReason ?? 'foul_out'], exitType: 'permanent', benchReason: 'foul_out' };
 }
@@ -23,7 +24,7 @@ export interface SubRequestV2 {
     outPlayer: LivePlayer;
     reason: string;
     exitType: 'permanent' | 'temporary';
-    returnMinute?: number | null;
+    returnMinute?: number | null;   // null = 복귀 없음, number = 자동 복귀 예정 분
     benchReason: 'foul_trouble' | 'shutdown' | 'injury' | 'foul_out' | 'garbage' | null;
 }
 
@@ -33,7 +34,7 @@ interface FoulTroubleAction {
     reason: string;
 }
 
-export const HARD_FLOOR = 20;
+export const HARD_FLOOR = 20; // Condition below 20 -> Shutdown (Emergency)
 
 // [2026-10-22] 탈진 교체 기준을 "쓸 수 있는 벤치 선수 수"에 따라 낮춘다. 쓸 수 있는 벤치 = 건강하고, 퇴장·탈진·임시 벤치가 아니고,
 // 코트에 없는 선수. 벤치가 얇은데 20%에서 계속 빼면 지친 대체자와 번갈아 들락거리거나(체력 회복 기준이 70%라 한 번 탈진하면 오래
@@ -79,7 +80,7 @@ export function evaluateFoulTroubleAction(
 }
 
 // ─────────────────────────────────────────────────────────────
-// V2 Substitution Check
+// V2 Substitution Check (Emergency + Foul Trouble Matrix)
 // ─────────────────────────────────────────────────────────────
 
 export function checkSubstitutionsV2(
@@ -88,10 +89,12 @@ export function checkSubstitutionsV2(
     const { tactics } = team;
     const scoreDiff = Math.abs(state.home.score - state.away.score);
 
+    // ── Priority 0: 클러치 정책 (Q4 마지막 6분, currentMinute >= 42) ──
     const isClutch = state.quarter >= 4 && currentMinute >= 42;   // [2026-10-26] 연장 포함(연장 분 = 43~47)
     if (isClutch) {
         const clutchRequests: SubRequestV2[] = [];
 
+        // must-bench: 코트 위 선수 중 필수 벤치 선수 → 영구 교체
         team.onCourt.forEach(p => {
             if (p.benchReason) return;
             const cfg = tactics.playerTactics?.[p.playerId];
@@ -106,6 +109,7 @@ export function checkSubstitutionsV2(
             }
         });
 
+        // must-play: 벤치에 있는 필수 투입 선수 → rotationMap 강제 활성화 (다음 포세션 투입)
         team.bench.forEach(p => {
             if (p.health === 'Injured' || isOut(p)) return;
             const cfg = tactics.playerTactics?.[p.playerId];
@@ -116,6 +120,7 @@ export function checkSubstitutionsV2(
                 for (let i = currentMinute; i < 48; i++) {
                     tactics.rotationMap![p.playerId][i] = true;
                 }
+                // 가장 OVR 낮은 비-must-play 코트 위 선수 슬롯 해제 (스왑 준비)
                 const swapCandidates = team.onCourt
                     .filter(c => tactics.playerTactics?.[c.playerId]?.clutchPolicy !== 'must-play')
                     .sort((a, b) => a.ovr - b.ovr);
@@ -136,6 +141,7 @@ export function checkSubstitutionsV2(
 
     const requests: SubRequestV2[] = [];
 
+    // ── 가비지타임 'bench'(미출전): Q4 + 15점차 이상이면 즉시 벤치 (트리거보다 일찍) ──
     if (state.simSettings.garbageTimeEnabled !== false && state.quarter >= 4 && scoreDiff >= 15) {
         team.onCourt.forEach(p => {
             if (p.benchReason) return;
@@ -153,11 +159,13 @@ export function checkSubstitutionsV2(
     }
 
     team.onCourt.forEach(p => {
+        // 이미 benchReason이 있는 선수는 스킵 (중복 처리 방지)
         if (p.benchReason) return;
 
         const playerConfig = tactics.playerTactics?.[p.playerId];
 
-        // [2026-11-05] 싸움 퇴장 선수도 출장정지 이월용으로 health='Injured'라 '(부상)'으로 찍혔다 — 퇴장 사유로 넘김 (client 미러 참조)
+        // --- Priority 1: 영구 긴급 (맵 무시) ---
+        // [2026-11-05] 싸움 퇴장 선수도 출장정지 이월용으로 health='Injured'라 '(부상)'으로 찍혔다 — 퇴장 사유로 넘김 (server 미러 참조)
         if (p.health === 'Injured' && p.injuredThisGame && p.ejectionReason !== 'fight') {
             requests.push({ outPlayer: p, reason: '부상', exitType: 'permanent', benchReason: 'injury' });
             return;
@@ -168,6 +176,8 @@ export function checkSubstitutionsV2(
             return;
         }
 
+        // --- Priority 2: 탈진 / 개인 휴식 임계치 (스케줄 무관, 무조건 임시 벤치) ---
+        //     benchWithOverride가 맵을 보존하고, 체력 회복 시 checkTemporaryReturns가 원상 복구함.
         const restThreshold = playerConfig?.restThreshold ?? 0;
         // [2026-10-22] 쓸 수 있는 벤치 수에 따라 기준 완화 + 대체자가 확실히 나을 때만 교체(shutdownFloorScale / SHUTDOWN_MIN_GAIN)
         const usableBench = team.bench.filter(b => b.health === 'Healthy' && !isOut(b) && !b.isShutdown && !b.benchReason);
@@ -186,6 +196,7 @@ export function checkSubstitutionsV2(
             });
             return;
         }
+
         // [2026-10-23] 파울 트러블: 로테이션 표에 있는 분에도 판정한다(이전엔 표에 없는 분에만 판정 → 표대로 나갈 때 사유만 붙고
         // 3파울에도 계속 뛰었다). 적용 여부는 foulPolicy만으로 정한다. 파울이 새로 늘었을 때 한 번만 판정 — 벤치가 성공하면
         // benchForFoulTrouble이 foulCheckedPf를 갱신하고, 대신 뛸 사람이 없어 실패하면 다음 공격권에 다시 시도한다.

@@ -36,6 +36,12 @@ for manifest in "$DIR"/server/src/engineSnapshots/*/MANIFEST.json; do
     (cd "$DIR" && node scripts/engineSnapshot.mjs verify "$(basename "$(dirname "$manifest")")")
 done
 
+# The server engine (server/src/shared/engine) is generated from the client engine (services/game/engine).
+# Refuse to deploy if someone edited the generated files or forgot to regenerate after changing the client engine.
+if [ -f "$DIR/engine-check/mirror.mjs" ]; then
+    (cd "$DIR" && node engine-check/mirror.mjs --check)
+fi
+
 echo "Deploying $APP from clean HEAD $SHA ($(git -C "$ROOT" log -1 --format=%s HEAD))"
 (cd "$DIR/server" && flyctl deploy -a "$APP" --remote-only --image-label "git-$SHA" "$@")
 echo "Deployed $APP at git $SHA"

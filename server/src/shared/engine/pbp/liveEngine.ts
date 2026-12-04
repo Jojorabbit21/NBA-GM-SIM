@@ -1,4 +1,6 @@
+// AUTO-GENERATED from services/game/engine/pbp/liveEngine.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
+import { rnd, beginGameRng, bindGameRng, useGameRng } from '../../utils/engineRng.ts';
 import { Team, GameTactics, DepthChart, SimulationResult, PbpLog, RosterUpdate, BoxDelta, BoxTick } from '../../types.ts';
 import { LeagueCoachingData } from '../../types/coaching.ts';
 import { SimSettings, DEFAULT_SIM_SETTINGS } from '../../types/simSettings.ts';
@@ -178,6 +180,7 @@ export function applyTimeout(
     isUserCall: boolean = false,
     kind: 'team' | 'mandatory' = 'team',
 ): void {
+    useGameRng(state);
     const team = state.home.id === teamId ? state.home : state.away;
     if (team.timeouts <= 0) return;
 
@@ -196,7 +199,7 @@ export function applyTimeout(
     // 체력 회복 (타임아웃 휴식)
     recoverAllPlayers(state, SIM_CONFIG.FATIGUE.TIMEOUT_RECOVERY);
 
-    // [2026-11-04] 재개 위치 — NBA Rule 5 VII.4: 중단된 지점에서 가장 가까운 곳(라이브볼이었으면 사이드라인)에서 인바운드 (client 미러 참조).
+    // [2026-11-04] 재개 위치 — NBA Rule 5 VII.4: 중단된 지점에서 가장 가까운 곳(라이브볼이었으면 사이드라인)에서 인바운드 (server 미러 참조).
     //   공격 리바운드·프런트코트 인바운드 후면 프런트코트, 그 외(수비 리바운드·스틸·득점 후 등 새 공격권)는 백코트.
     //   Rule 5 VI.7: 4쿼터·연장 마지막 2분에 백코트에서 공을 가진 공격 팀이 부른 타임아웃은 프런트코트 28피트 해시마크로 전진(advanced).
     //   어느 경우든 세트 인바운드라 수비가 정돈됨 → 속공·풋백 없음(직전 라이브볼 진입 효과 소멸).
@@ -212,7 +215,7 @@ export function applyTimeout(
     state.lastPossessionLiveBall = false;
 
     // 로그
-    // [2026-11-05] 어느 팀의 타임아웃인지 앞에 표시(팀 이름 — 클락 운영 안내 줄과 같은 teamNameOf, 11-06 연고지→팀 이름) (client 미러 참조)
+    // [2026-11-05] 어느 팀의 타임아웃인지 앞에 표시(팀 이름 — 클락 운영 안내 줄과 같은 teamNameOf, 11-06 연고지→팀 이름) (server 미러 참조)
     const who = teamNameOf(team);
     const text = (kind === 'mandatory'
         ? `${who} 의무 타임아웃 (잔여: ${team.timeouts}회)`
@@ -225,7 +228,8 @@ export function applyTimeout(
         timeRemaining: formatTime(state.gameClock),
         teamId: team.id,
         text,
-        type: 'timeout', // [2026-08-02] 전용 타입 부여 (client 미러 참조)
+        type: 'timeout', // [2026-08-02] 이전엔 'info' + timeoutsLeft 필드로만 구분 — 인사이트 차트
+                          // 포제션 마커(타임아웃 점)가 type으로 바로 필터링할 수 있도록 전용 타입 부여
         timeoutsLeft: team.timeouts, // 멀티플레이어 리플레이에서 잔여 타임아웃 표시용
         timeoutKind: kind,
     });
@@ -273,6 +277,9 @@ export function createGameState(
         : (userTeamId === homeTeam.id && userTactics) ? userTactics : undefined;
     const aTactics = awayUserTactics ?? ((userTeamId === awayTeam.id && userTactics) ? userTactics : undefined);
 
+    // [2026-12-01] Engine randomness goes through utils/engineRng. simSettings.rngSeed (optional) makes the game replayable;
+    //   without it every roll is Math.random as before. Started here because team setup below already rolls dice.
+    beginGameRng(simSettings?.rngSeed);
     const state: GameState = {
         home: initTeamState(homeTeam, hTactics, homeDepthChart, tendencySeed, simSettings?.archetypesEnabled, coachingData, preserveDraftOrder),
         away: initTeamState(awayTeam, aTactics, awayDepthChart, tendencySeed, simSettings?.archetypesEnabled, coachingData, preserveDraftOrder),
@@ -315,6 +322,7 @@ export function createGameState(
         timeoutPeriod: { slots: 0, firstTeamId: null, lateCapApplied: false },
         lastTimeoutSec: { home: -9999, away: -9999 },
     };
+    bindGameRng(state);
 
     // 원본 로테이션 맵 deep copy (경기 중 절대 수정 안함)
     [state.home, state.away].forEach(team => {
@@ -344,7 +352,7 @@ export function createGameState(
         type: 'info',
     });
     // [2026-10-26] 팁오프 점프볼 — 연장전 스위치(overtimeEnabled)와 함께 켜진다. 꺼져 있으면 기존대로 홈 공격으로 시작.
-    // [2026-10-27] 연장 스위치와 무관하게 항상 실시(사용자 결정) — 꺼진 리그는 홈팀이 늘 선공해 경기당 약 +0.6점을 얻었다.
+    // [2026-10-27] 연장 스위치와 무관하게 항상 실시(사용자 결정) — 꺼진 리그는 홈팀이 늘 선공해 경기당 약 +0.6점을 얻었다. (server 미러와 동일)
     applyJumpBall(state);
 
     return state;
@@ -354,7 +362,7 @@ export function createGameState(
 function applyJumpBall(state: GameState): void {
     const jb = resolveJumpBall(state);
     state.possession = jb.winner;
-    // [2026-11-04] 경기 첫 점프볼 승자 — 4쿼터 공격권, 진 팀은 2·3쿼터 공격권 (NBA Rule 6, client 미러 참조)
+    // [2026-11-04] 경기 첫 점프볼 승자 — 4쿼터 공격권, 진 팀은 2·3쿼터 공격권 (NBA Rule 6, server 미러 참조)
     if (state.quarter === 1) state.openingTipWinner = jb.winner;
     const winnerTeam = jb.winner === 'home' ? state.home : state.away;
     const won  = jb.winner === 'home' ? jb.homeJumper : jb.awayJumper;
@@ -477,6 +485,8 @@ function executeSubstitution(
     } else {
         // 영구 퇴장 전 filler 체인 체크
         handleFillerExit(state, team, req.outPlayer, currentMinute);
+        // req.benchReason은 이 분기에서 'injury' | 'foul_out' | null만 온다(foul_trouble/shutdown은
+        // 위 분기에서 처리, garbage는 executeGarbageSubstitution으로 별도 처리되어 여기 안 옴).
         forceSubstitution(state, team, req.outPlayer, req.reason, req.benchReason ?? undefined);
     }
 }
@@ -485,7 +495,7 @@ function executeSubstitution(
 // ② 포세션 1회 처리 (쿼터 경계 포함)
 // ─────────────────────────────────────────────────────────────
 
-/** [2026-11-05] 고의 파울 결과(파울 작전) — 비슈팅 파울로 처리(팀 파울·보너스 자유투·보너스 전 사이드 인바운드는 기존 경로) (client 미러 참조) */
+/** [2026-11-05] 고의 파울 결과(파울 작전) — 비슈팅 파울로 처리(팀 파울·보너스 자유투·보너스 전 사이드 인바운드는 기존 경로) (server 미러 참조) */
 function buildIntentionalFoulResult(state: GameState, plan: FoulStrategyPlan): PossessionResult {
     const offTeam = state.possession === 'home' ? state.home : state.away;
     const defTeam = offTeam === state.home ? state.away : state.home;
@@ -495,7 +505,7 @@ function buildIntentionalFoulResult(state: GameState, plan: FoulStrategyPlan): P
     } as PossessionResult;
 }
 
-/** [2026-11-05] 드리블 아웃 결과 — 슛·기록 없이 남은 시간 소멸. 공을 쥐는 선수 = 코트 위 최고 핸들러 (client 미러 참조) */
+/** [2026-11-05] 드리블 아웃 결과 — 슛·기록 없이 남은 시간 소멸. 공을 쥐는 선수 = 코트 위 최고 핸들러 (server 미러 참조) */
 function buildDribbleOutResult(state: GameState): PossessionResult {
     const offTeam = state.possession === 'home' ? state.home : state.away;
     const defTeam = offTeam === state.home ? state.away : state.home;
@@ -506,11 +516,11 @@ function buildDribbleOutResult(state: GameState): PossessionResult {
     } as PossessionResult;
 }
 
-/** [2026-11-05] 피리어드 막판 히브 결과 — 3점 시도, 리바운드 없음(버저), 성공 확률은 endOfPeriodShot (client 미러 참조) */
+/** [2026-11-05] 피리어드 막판 히브 결과 — 3점 시도, 리바운드 없음(버저), 성공 확률은 endOfPeriodShot (server 미러 참조) */
 function buildHeaveResult(state: GameState, plan: Extract<EndShotPlan, { kind: 'heave' }>): PossessionResult {
     const offTeam = state.possession === 'home' ? state.home : state.away;
     const defTeam = offTeam === state.home ? state.away : state.home;
-    const made = Math.random() < plan.hitProb;
+    const made = rnd() < plan.hitProb;
     return {
         type: made ? 'score' : 'miss', offTeam, defTeam, actor: plan.shooter, points: made ? 3 : 0, isAndOne: false,
         isSwitch: false, isZone: false, zone: '3PT', subZone: 'zone_atb3_c', shotType: 'Pullup',
@@ -518,7 +528,7 @@ function buildHeaveResult(state: GameState, plan: Extract<EndShotPlan, { kind: '
     } as PossessionResult;
 }
 
-/** [2026-11-05] 백코트 1초 — 인바운드 받는 사이 시간 만료(슛 없음) (client 미러 참조) */
+/** [2026-11-05] 백코트 1초 — 인바운드 받는 사이 시간 만료(슛 없음) (server 미러 참조) */
 function buildInboundExpireResult(state: GameState): PossessionResult {
     const offTeam = state.possession === 'home' ? state.home : state.away;
     const defTeam = offTeam === state.home ? state.away : state.home;
@@ -535,7 +545,7 @@ function buildInboundExpireResult(state: GameState): PossessionResult {
  * 사이에 플레이 줄(자유투 등)이 있으면 그 선수가 실제로 뛴 것이라 합치지 않는다(가비지 타임 안내 줄(garbageEvent)만 건너뜀). 합친 줄은 사유 표기를 뺀다.
  * [2026-11-06] 사이에 낀 상대 팀 교체 줄도 건너뛴다 — 이전엔 거기서 묶음이 끊겨 "탈진 교체(A) → 상대 팀 교체(B) → 정기 교체(A)"의
  *   들락거림을 못 합쳤다. 들락거림이 없어도 사유 표기 없는 교체 줄(정기·탈진 등)이 같은 팀에 2줄 이상이면 한 줄로 합친다
- *   (탈진 교체를 일반 교체와 같게 — 사용자 결정). 사유가 붙은 줄(파울 트러블·퇴장·부상)은 들락거림이 없으면 그대로 둔다. (client 미러 참조)
+ *   (탈진 교체를 일반 교체와 같게 — 사용자 결정). 사유가 붙은 줄(파울 트러블·퇴장·부상)은 들락거림이 없으면 그대로 둔다. (server 미러 참조)
  */
 const SUB_LOG_RE = /^교체: IN \[(.*?)\] OUT \[(.*?)\]/;
 const SUB_REASON_RE = /\] \(.+\)$/;   // "교체: IN [..] OUT [..] (사유)"
@@ -584,7 +594,7 @@ function mergeSubChurnLogs(state: GameState, from: number): void {
 
 /**
  * [2026-11-05] 양 팀이 같은 순간 가비지 타임에 들어가거나(또는 함께 해제) 각자 안내 줄을 찍으면, 두 줄을 양 팀 공통 한 줄(SYSTEM)로
- * 합쳐 일괄 교체 줄들 앞에 둔다. 전: 안내(A) → 교체(A) → 안내(B) → 교체(B) / 후: 안내(공통) → 교체(A) → 교체(B) (client 미러 참조)
+ * 합쳐 일괄 교체 줄들 앞에 둔다. 전: 안내(A) → 교체(A) → 안내(B) → 교체(B) / 후: 안내(공통) → 교체(A) → 교체(B) (server 미러 참조)
  */
 function mergeGarbageNotices(state: GameState, from: number): void {
     const logs = state.logs;
@@ -636,6 +646,7 @@ function runSubstitutionCycle(state: GameState, currentMinute: number, currentTo
 }
 
 export function stepPossession(state: GameState): StepResult {
+    useGameRng(state);
     // ── A. 쿼터 전환 처리 (이전 스텝에서 gameClock가 0이 됐을 때 진입) ──
     // resume 후 첫 call: 새 쿼터 셋업만 하고 B로 fall-through → 첫 포세션까지 한 번에 실행
     // (hook이 isQuarterEnd를 감지해 pause → resume → 이 경로 진입 순서)
@@ -672,7 +683,7 @@ export function stepPossession(state: GameState): StepResult {
             recoverAllPlayers(state, C.QUARTER_BREAK_RECOVERY);
         }
 
-        // [2026-11-04] 쿼터 시작 공격권 — NBA Rule 6: 경기 첫 점프볼 승자가 4쿼터, 상대가 2·3쿼터를 엔드라인 인바운드로 시작 (client 미러 참조).
+        // [2026-11-04] 쿼터 시작 공격권 — NBA Rule 6: 경기 첫 점프볼 승자가 4쿼터, 상대가 2·3쿼터를 엔드라인 인바운드로 시작 (server 미러 참조).
         //   이전엔 직전 쿼터 마지막 공격 결과를 그대로 이어가 2~4쿼터 시작의 ~52%가 규정과 달랐다. 연장은 아래 점프볼.
         //   점프볼 승자 정보가 없는 상태(배포 전에 시작된 라이브 경기)는 기존처럼 이어간다.
         if (!isOvertimePeriod(state.quarter) && state.openingTipWinner) {
@@ -746,15 +757,15 @@ export function stepPossession(state: GameState): StepResult {
 
     // [2026-10-26] 마지막 연장 동점·24초 이내 공격 = 결승 공격(시간을 끝까지 쓰고 반드시 득점)
     const decisive = isDecisivePossession(state);
-    // [2026-11-05] 드리블 아웃 — 4Q·연장, 샷클락이 꺼진 구간(남은 시간 ≤ 샷클락)에서 앞선 팀은 슛 없이 남은 시간을 흘려보낸다 (client 미러 참조).
+    // [2026-11-05] 드리블 아웃 — 4Q·연장, 샷클락이 꺼진 구간(남은 시간 ≤ 샷클락)에서 앞선 팀은 슛 없이 남은 시간을 흘려보낸다 (server 미러 참조).
     //   지는 팀의 고의 파울(시간 멈추기)은 아직 없음(별도 과제) — 그래서 리드 폭과 무관하게 경기가 그대로 끝난다.
     const offLeadNow = state.possession === 'home' ? state.home.score - state.away.score : state.away.score - state.home.score;
-    // [2026-11-05] 파울 작전·역파울 작전(foulStrategy) — 드리블 아웃보다 먼저: 지는 팀은 시계를 세우려 공을 잡은 선수에게 바로 파울 (client 미러 참조)
+    // [2026-11-05] 파울 작전·역파울 작전(foulStrategy) — 드리블 아웃보다 먼저: 지는 팀은 시계를 세우려 공을 잡은 선수에게 바로 파울 (server 미러 참조)
     const foulPlan = !decisive ? decideFoulStrategy(state) : null;
     const dribbleOut = !decisive && !foulPlan && state.quarter >= REGULATION_PERIODS && state.gameClock > 0 && state.gameClock <= state.shotClock && offLeadNow >= 1;
     state.clockMode = undefined;   // [2026-11-05] timeEngine이 이번 포세션에 적용한 상황 규칙 — 아래에서 안내 줄로 사용
     // [2026-11-05] 피리어드 막판 슛(endOfPeriodShot) — 샷클락 꺼진 6초 이하: 히브·인바운드 중 시간 만료는 여기서 결과를 만들고,
-    //   밀고 올라가기(Transition)·프런트코트 캐치앤슛은 플레이를 고정해 simulatePossession에 넘긴다 (client 미러 참조)
+    //   밀고 올라가기(Transition)·프런트코트 캐치앤슛은 플레이를 고정해 simulatePossession에 넘긴다 (server 미러 참조)
     const endShot = !decisive && !foulPlan && !dribbleOut ? decideEndOfPeriodShot(state) : null;
     if (endShot && (endShot.kind === 'rush' || endShot.kind === 'catchShoot')) {
         state.forcedPlayType = endShot.kind === 'rush' ? 'Transition' : 'CatchShoot';
@@ -767,7 +778,7 @@ export function stepPossession(state: GameState): StepResult {
         : (decisive ? simulateDecisivePossession(state, clutchContext) : null) ?? simulatePossession(state, { clutchContext });
     state.forcedPlayType = undefined;
     state.endShotRush = undefined;
-    // [2026-11-05] 막판 밀고 올라가기가 데드볼 인바운드(타임아웃·득점·파울 후)에서 시작됐으면 속공이 아님 — 문구용 표시(수비 리바운드·스틸 직후는 실제 속공) (client 미러 참조)
+    // [2026-11-05] 막판 밀고 올라가기가 데드볼 인바운드(타임아웃·득점·파울 후)에서 시작됐으면 속공이 아님 — 문구용 표시(수비 리바운드·스틸 직후는 실제 속공) (server 미러 참조)
     if (endShot?.kind === 'rush' && result.playType === 'Transition' && !state.lastEntryWasDefReb && !state.lastEntryWasSteal) result.isEndRush = true;
     state.courtSnapshot = computeCourtPositions(result, state.home.id);
     // [2026-10-07] 테크니컬 파울은 데드볼 중 발생하는 독립 이벤트 — 시간 차감 없이(중단 시점 그대로) 자유투만
@@ -779,7 +790,7 @@ export function stepPossession(state: GameState): StepResult {
     // [2026-10-23] 보너스 전(수비팀 팀파울 4개 미만 → 이번 파울로 4개 이하) 비슈팅 파울은 공격권 유지 —
     // 이전엔 공격권이 넘어가 "기록되지 않는 턴오버"로 작동했다(팀당 경기당 ~3회). 파울은 공격 도중에
     // 일어나므로 포세션 시간의 25~75%만 소모하고, 샷클락은 아래 retainPossession에서 max(14, 잔여)로.
-    // fouls는 applyPossessionResult(commitFoul) 전이라 증가 전 값이다.
+    // fouls는 applyPossessionResult(commitFoul) 전이라 증가 전 값이다. (server 미러와 동일)
     const fouledTeam = state.possession === 'home' ? state.away : state.home;
     const isNonBonusFoul = result.type === 'foul' && fouledTeam.fouls < teamFoulLimit(state.quarter);   // [2026-10-26] 연장은 3
     let timeTaken = decisive ? state.gameClock
@@ -791,10 +802,10 @@ export function stepPossession(state: GameState): StepResult {
         : state.preSampledPossessionTime !== undefined ? Math.min(state.gameClock, state.preSampledPossessionTime)
         : calculatePossessionTime(state, offTeam.tactics.sliders, result.playType);
     const plannedTime = timeTaken;   // [2026-11-16] 파울로 끊기기 전 계획한 공격 시간 — 재개 공격이 남은 만큼만 쓴다(아래 resumePlanLeft)
-    if (isNonBonusFoul && !result.isIntentional) timeTaken = Math.max(1, Math.round(timeTaken * (0.25 + Math.random() * 0.5)));
+    if (isNonBonusFoul && !result.isIntentional) timeTaken = Math.max(1, Math.round(timeTaken * (0.25 + rnd() * 0.5)));
 
     // [2026-11-05] 상황별 클락 운영(2-for-1·마지막 공격·샷클락 끝까지·서두르기·시간 끌기) — 별도 안내 줄 대신 이번 공격의 플레이 줄 앞에
-    //   운영 문장을 이어 붙여 한 줄로("브루클린, 리드를 지키며 샷클락을 길게 씁니다. 케빈 듀란트, …", 사용자 결정 — 구어체, 아래 applyPossessionResult 뒤). 같은 공격권 안의 같은 운영(비보너스 파울·공격 리바운드로 이어진 공격)은 한 번만 (client 미러 참조)
+    //   운영 문장을 이어 붙여 한 줄로("브루클린, 리드를 지키며 샷클락을 길게 씁니다. 케빈 듀란트, …", 사용자 결정 — 구어체, 아래 applyPossessionResult 뒤). 같은 공격권 안의 같은 운영(비보너스 파울·공격 리바운드로 이어진 공격)은 한 번만 (server 미러 참조)
     const clockMode = state.clockMode;
     state.clockMode = undefined;
     let clockTag: string | undefined;
@@ -818,7 +829,7 @@ export function stepPossession(state: GameState): StepResult {
     // 시간 차감을 로그 기록 전에 수행 (PBP 로그에 포세션 소요 후 시간이 찍히도록)
     state.gameClock = Math.max(0, state.gameClock - timeTaken);
     // [2026-11-05] 부상 줄은 시간 경과 중에 생기지만, 플레이 줄(슛·파울·자유투) 뒤·교체 줄 앞에 찍히도록 잠시 빼 두었다가
-    //   applyPossessionResult 직후 플레이 후 스코어로 다시 붙인다
+    //   applyPossessionResult 직후 플레이 후 스코어로 다시 붙인다 (server 미러와 동일)
     const injuryLogStart = state.logs.length;
     updateOnCourtStates(state, timeTaken);
     const injuryLogs = state.logs.splice(injuryLogStart);
@@ -826,12 +837,12 @@ export function stepPossession(state: GameState): StepResult {
     // 득점 추적 (momentum 업데이트용 — FT 포함)
     const scoreBefore = { home: state.home.score, away: state.away.score };
 
-    // [2026-10-27] 득점 처리 전에 생긴 줄(직접 push한 줄, 부상 줄은 위에서 따로 뺌)은 처리 전 스코어로(client 미러 참조)
+    // [2026-10-27] 득점 처리 전에 생긴 줄(직접 push한 줄, 부상 줄은 위에서 따로 뺌)은 처리 전 스코어로(server 미러와 동일)
     for (let i = logsBefore; i < state.logs.length; i++) {
         const log = state.logs[i];
         if (log.homeScore === undefined) { log.homeScore = state.home.score; log.awayScore = state.away.score; }
     }
-    // [2026-11-05] 실격(6반칙·퇴장) 선수는 파울 줄 직후·자유투 전에 바로 교체(NBA Rule 3 I.1·V.9) — 교체 선수가 자유투 리바운드 후보 (client 미러 참조)
+    // [2026-11-05] 실격(6반칙·퇴장) 선수는 파울 줄 직후·자유투 전에 바로 교체(NBA Rule 3 I.1·V.9) — 교체 선수가 자유투 리바운드 후보 (server 미러 참조)
     const replaceDisqualified = (team: TeamState, player: LivePlayer) => {
         if (!isOut(player) || !team.onCourt.some(p => p.playerId === player.playerId)) return;
         const before = state.logs.length;
@@ -860,7 +871,7 @@ export function stepPossession(state: GameState): StepResult {
     const ftOffReb = ftReb === 'off';
 
     // [2026-10-27] 공격 리바운드 판정은 교체(아래 2~4번) 전에 — 교체가 리바운더를 벤치로 보내면 onCourt 검사가 실패해
-    // 공격권이 상대에게 넘어갔다. 자유투 실패 후 공격 리바운드(ftOffReb, statsMappers 판정)도 포함 — 이전엔 miss만 봤다.
+    // 공격권이 상대에게 넘어갔다. 자유투 실패 후 공격 리바운드(ftOffReb, statsMappers 판정)도 포함 — 이전엔 miss만 봤다. (server 미러와 동일)
     const isOffReb = ftOffReb
         || (result.type === 'miss' && !!result.rebounder
             && offTeam.onCourt.some(p => p.playerId === result.rebounder!.playerId));
@@ -870,7 +881,7 @@ export function stepPossession(state: GameState): StepResult {
     const retainPossession = isOffReb
         || result.type === 'technicalFoul'
         || result.type === 'flagrantFoul'
-        || result.type === 'fight'   // [2026-11-05] 싸움 — 공을 가진 팀이 공격권 유지(NBA Rule 12A VI.3), 이전엔 상대에게 넘어갔다 (client 미러 참조)
+        || result.type === 'fight'   // [2026-11-05] 싸움 — 공을 가진 팀이 공격권 유지(NBA Rule 12A VI.3), 이전엔 상대에게 넘어갔다 (server 미러 참조)
         || isNonBonusFoul;
 
     // [2026-11-05] 팀 미스크 득점 4종 누적(teamMisc.ts) — 공격권 전환 전에 호출해 이번 결과의 진입 상태(턴오버 직후·공격 리바운드 이후)로 판정.
@@ -911,22 +922,22 @@ export function stepPossession(state: GameState): StepResult {
     checkTemporaryReturns(state, state.home, currentMinute);
     checkTemporaryReturns(state, state.away, currentMinute);
 
-    // [2026-10-27] 교체는 데드볼에서만(client 미러 참조) — 라이브볼(야투 실패·마지막 자유투 실패 후 리바운드, 스틸)로 끝난 포세션은
+    // [2026-10-27] 교체는 데드볼에서만(server 미러와 동일) — 라이브볼(야투 실패·마지막 자유투 실패 후 리바운드, 스틸)로 끝난 포세션은
     //   아래 1-b~4번(가비지 판정·긴급 교체·정기 로테이션)을 다음 데드볼(야투 성공·파울·바이올레이션·데드볼 턴오버·타임아웃·쿼터 종료)까지 보류.
     //   부상·퇴장으로 뛸 수 없는 선수가 코트에 있으면 경기가 멈춘 것으로 보고 즉시 처리. 로테이션 표는 분 단위라 다음 데드볼에서 따라잡는다.
     const isLiveBall = state.gameClock > 0
         && (result.type === 'miss' || (result.type === 'turnover' && !!result.isSteal) || ftReb !== null);
     const hasStoppage = [state.home, state.away].some(t => t.onCourt.some(p => (p.health === 'Injured' && p.injuredThisGame) || isOut(p)));
     const subsDeferred = isLiveBall && !hasStoppage;
-    state.lastPossessionLiveBall = isLiveBall;   // [2026-11-04] 타임아웃 요청 자격·의무 타임아웃 보류 판정용 (timeoutPolicy.canCallTimeout, client 미러 참조)
+    state.lastPossessionLiveBall = isLiveBall;   // [2026-11-04] 타임아웃 요청 자격·의무 타임아웃 보류 판정용 (timeoutPolicy.canCallTimeout, server 미러 참조)
     const runSubstitutions = () => runSubstitutionCycle(state, currentMinute, currentTotalSec);
     if (!subsDeferred) runSubstitutions();
     // [2026-11-05] 피리어드가 끝난 0:00의 교체 = 쿼터 사이 라인업 — 다음 피리어드 첫 칸 선수를 코트에 세우되(휴식 중 화면도 그 라인업)
-    //   교체 줄·"복귀 준비" 줄은 남기지 않는다(사용자 결정: 그 시간에 뛸 선수가 코트에 있을 뿐, 교체로 기록하지 않음) (client 미러 참조)
+    //   교체 줄·"복귀 준비" 줄은 남기지 않는다(사용자 결정: 그 시간에 뛸 선수가 코트에 있을 뿐, 교체로 기록하지 않음) (server 미러 참조)
     if (state.gameClock <= 0) silenceLineupLogs(state, subLogStart);
 
     if (retainPossession) {
-        // [2026-11-04] 재개 위치(세트 인바운드, client 미러 참조) — 공격 리바운드는 라이브볼이라 해당 없음. 테크니컬은 중단 지점(이번 공격의 진입 기준),
+        // [2026-11-04] 재개 위치(세트 인바운드, server 미러 참조) — 공격 리바운드는 라이브볼이라 해당 없음. 테크니컬은 중단 지점(이번 공격의 진입 기준),
         //   플래그런트는 프런트코트(샷클락 14와 같은 전제), 비보너스 파울은 파울 지점(프레스 파울 = 백코트, 그 외 하프코트 = 프런트코트)
         const wasFrontcourt = state.inbound?.spot === 'frontcourt' || state.lastEntryWasOffReb === true || state.lastEntryWasFlagrant === true;
         state.inbound = isOffReb ? undefined
@@ -944,12 +955,12 @@ export function stepPossession(state: GameState): StepResult {
         state.lastEntryWasSteal = false;
         state.lastEntryPlayerId = undefined;
         state.lastEntryWasOffReb = isOffReb;
-        // [2026-11-04] 공격 리바운더·근거리 여부(statsMappers.pendingOffReb) → 다음 포세션 풋백 판정·슈터 (client 미러 참조)
+        // [2026-11-04] 공격 리바운더·근거리 여부(statsMappers.pendingOffReb) → 다음 포세션 풋백 판정·슈터 (server 미러 참조)
         state.lastOffRebounderId = isOffReb ? state.pendingOffReb?.playerId : undefined;
         state.lastOffRebClose = isOffReb ? !!state.pendingOffReb?.close : undefined;
         state.lastEntryWasFlagrant = result.type === 'flagrantFoul';
         // [2026-11-16] 이어서 하는 공격(사용자 결정) — 보너스 전 비슈팅 파울로 끊긴 하프코트 공격은 재개 뒤 원래 계획한 시간의 나머지만 쓴다
-        //   (timeEngine). 프레스·고의 파울(백코트 재개)과 그 외 유지 사유(공격 리바운드·테크니컬·플래그런트·싸움)는 해당 없음 (client 미러 참조)
+        //   (timeEngine). 프레스·고의 파울(백코트 재개)과 그 외 유지 사유(공격 리바운드·테크니컬·플래그런트·싸움)는 해당 없음 (server 미러 참조)
         state.resumePlanLeft = (isNonBonusFoul && !result.pressEvent && !result.isIntentional) ? Math.max(0, plannedTime - timeTaken) : undefined;
     } else {
         state.lastEntryWasOffReb = false;
@@ -973,7 +984,7 @@ export function stepPossession(state: GameState): StepResult {
     // [2026-10-26] 피리어드 종료 해설 — 버저비터(동점·위닝샷 포함)와 "N쿼터 종료/전반 종료/연장 돌입" 안내.
     // 경기가 끝나는 경우의 마무리(위닝샷·경기 종료)는 _handleGameEnd.
     // [2026-11-05] A-9-3 — 해설은 lastGoAhead 갱신 뒤라 여기서 만들지만, 줄은 플레이 줄 바로 뒤로 옮긴다
-    //   (전: 득점 → 교체 → 버저비터 / 후: 득점 → 버저비터·쿼터 종료 → 부상·교체)
+    //   (전: 득점 → 교체 → 버저비터 / 후: 득점 → 버저비터·쿼터 종료 → 부상·교체) (server 미러와 동일)
     if (state.gameClock <= 0) {
         const commentaryStart = state.logs.length;
         pushPeriodEndCommentary(state, result, scoreBefore);
@@ -985,7 +996,7 @@ export function stepPossession(state: GameState): StepResult {
 
     // 각 로그에 현재 스코어 스냅샷 기록 (포세션 결과 적용 후)
     { const sh = state.home.score, sa = state.away.score;
-      // [2026-10-27] addLog가 만든 줄은 생성 시점 스코어를 이미 가짐 — 비어 있는 줄(교체·해설 등 직접 push)만 채운다(client 미러 참조)
+      // [2026-10-27] addLog가 만든 줄은 생성 시점 스코어를 이미 가짐 — 비어 있는 줄(교체·해설 등 직접 push)만 채운다(server 미러와 동일)
       newLogs.forEach(log => { if (log.homeScore === undefined) { log.homeScore = sh; log.awayScore = sa; } }); }
 
     if (state.gameClock <= 0) {
@@ -1008,7 +1019,7 @@ export function stepPossession(state: GameState): StepResult {
 
     // 타임아웃 체크 (포세션 완료 후, 쿼터 중간에만) — 런 대응/초과분 소진/4Q 전략/의무를 정책 모듈이 통합 판단.
     // 의무 타임아웃도 일반 타임아웃과 동일하게 isTimeout=true (라이브 UI 일시정지).
-    // [2026-11-05] 파울 작전 자유투가 끝나 파울한(지는) 팀이 공을 받았으면 즉시 타임아웃 후보(timeoutPolicy.decideFoulGameTimeout) (client 미러 참조)
+    // [2026-11-05] 파울 작전 자유투가 끝나 파울한(지는) 팀이 공을 받았으면 즉시 타임아웃 후보(timeoutPolicy.decideFoulGameTimeout) (server 미러 참조)
     {
         const fouling = result.defTeam;
         const other = fouling === state.home ? state.away : state.home;
@@ -1020,7 +1031,7 @@ export function stepPossession(state: GameState): StepResult {
     if (timeoutDecision) {
         const timeoutLogStart = state.logs.length;
         applyTimeout(state, timeoutDecision.teamId, false, timeoutDecision.mandatory ? 'mandatory' : 'team');
-        // [2026-11-05] 같은 데드볼에서 이미 찍힌 교체·가비지·복귀 안내 줄보다 타임아웃 줄을 앞으로(타임아웃을 부른 뒤 교체하는 흐름) (client 미러 참조)
+        // [2026-11-05] 같은 데드볼에서 이미 찍힌 교체·가비지·복귀 안내 줄보다 타임아웃 줄을 앞으로(타임아웃을 부른 뒤 교체하는 흐름) (server 미러 참조)
         if (!subsDeferred && timeoutLogStart > subLogStart) {
             state.logs.splice(subLogStart, 0, ...state.logs.splice(timeoutLogStart));
         }
@@ -1029,7 +1040,7 @@ export function stepPossession(state: GameState): StepResult {
         mergeSubChurnLogs(state, logsBefore);
         const allNewLogs = state.logs.slice(logsBefore);
         const sh = state.home.score, sa = state.away.score;
-        // [2026-10-27] `!log.homeScore`는 홈 0점 줄을 빈 줄로 오인해 덮어썼음 → undefined만 채움(client 미러 참조)
+        // [2026-10-27] `!log.homeScore`는 홈 0점 줄을 빈 줄로 오인해 덮어썼음 → undefined만 채움(server 미러와 동일)
         allNewLogs.forEach(log => { if (log.homeScore === undefined) { log.homeScore = sh; log.awayScore = sa; } });
         return { result, isQuarterEnd: false, isGameEnd: false, isTimeout: true, timeoutTeamId: timeoutDecision.teamId, newLogs: allNewLogs };
     }
@@ -1093,7 +1104,7 @@ function _handleGameEnd(state: GameState): StepResult {
     // 동점 → 버저비터 포세션
     if (state.home.score === state.away.score) {
         // 50/50으로 공격팀 결정
-        const buzzIsHome = Math.random() < 0.5;
+        const buzzIsHome = rnd() < 0.5;
         const savedPossession = state.possession;
         state.possession = buzzIsHome ? 'home' : 'away';
 
@@ -1123,9 +1134,6 @@ function _handleGameEnd(state: GameState): StepResult {
         state.possession = savedPossession;
     }
 
-    // [2026-10-26] 위닝샷 — 4쿼터 이후 마지막 리드 득점이 24초 이내였고 끝까지 지켜졌으면(버저비터는 이미 해설)
-    pushWinningShotCommentary(state);
-
     // Rotation History 닫기
     const GAME_END_SEC = overtimeEnabled(state) ? elapsedGameSec(state) : 48 * 60;   // [2026-10-26] 연장 포함 실제 종료 시각
     [state.home, state.away].forEach(team => {
@@ -1135,7 +1143,11 @@ function _handleGameEnd(state: GameState): StepResult {
         });
     });
 
-    // [2026-08-04] client 미러 참고 — '경기 시작 (Tip-off)'과 대칭되는 종료 배너
+    // [2026-10-26] 위닝샷 — 4쿼터 이후 마지막 리드 득점이 24초 이내였고 끝까지 지켜졌으면(버저비터는 이미 해설)
+    pushWinningShotCommentary(state);
+
+    // [2026-08-04] '경기 시작 (Tip-off)'과 대칭되는 종료 배너 — 이전엔 이 로그가 없어서
+    // PBP 마지막 줄이 항상 마지막 포제션 커멘터리로 끝나고 별도 종료 안내가 없었음.
     state.logs.push({
         quarter: state.quarter,
         timeRemaining: '0:00',
@@ -1147,7 +1159,7 @@ function _handleGameEnd(state: GameState): StepResult {
 
     const newLogs = state.logs.slice(logsBefore);
     { const sh = state.home.score, sa = state.away.score;
-      // [2026-10-27] addLog가 만든 줄은 생성 시점 스코어를 이미 가짐 — 비어 있는 줄(교체·해설 등 직접 push)만 채운다(client 미러 참조)
+      // [2026-10-27] addLog가 만든 줄은 생성 시점 스코어를 이미 가짐 — 비어 있는 줄(교체·해설 등 직접 push)만 채운다(server 미러와 동일)
       newLogs.forEach(log => { if (log.homeScore === undefined) { log.homeScore = sh; log.awayScore = sa; } }); }
     return { result: null, isQuarterEnd: false, isGameEnd: true, isTimeout: false, newLogs };
 }
@@ -1157,6 +1169,7 @@ function _handleGameEnd(state: GameState): StepResult {
 // ─────────────────────────────────────────────────────────────
 
 export function extractSimResult(state: GameState): SimulationResult {
+    useGameRng(state);
     const mapToBox = (teamState: TeamState) => {
         return [...teamState.onCourt, ...teamState.bench].map(p => {
             let avgEffect = 0;
@@ -1284,6 +1297,7 @@ export function applyManualSubstitution(
     outId: string,
     inId: string
 ): void {
+    useGameRng(state);
     const userTeam = state.home.id === userTeamId ? state.home : state.away;
 
     const outPlayer = userTeam.onCourt.find(p => p.playerId === outId);

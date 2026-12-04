@@ -1,3 +1,4 @@
+// AUTO-GENERATED from services/game/engine/pbp/main.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
 import { Team, GameTactics, DepthChart, SimulationResult } from '../../types.ts';
 import { LeagueCoachingData } from '../../types/coaching.ts';

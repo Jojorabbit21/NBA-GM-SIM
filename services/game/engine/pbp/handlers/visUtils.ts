@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../../../utils/engineRng';
 import { GameState, ShotEvent, PossessionResult } from '../pbpTypes';
 import { generateShotCoordinate, generateHeaveCoordinate, CourtSide } from '../../../../../utils/courtCoordinates';
 
@@ -14,7 +15,7 @@ export function recordShotEvent(state: GameState, result: PossessionResult) {
         const coords = result.isHeave ? generateHeaveCoordinate(result.heaveFt ?? 60, side) : generateShotCoordinate(zone, side);   // [2026-11-05] 버저 히브 좌표 (server 미러 참조)
 
         const shotEvent: ShotEvent = {
-            id: `shot_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+            id: `shot_${Date.now()}_${rnd().toString(36).substr(2, 9)}`,
             quarter: state.quarter,
             gameClock: state.gameClock,
             teamId: offTeam.id,

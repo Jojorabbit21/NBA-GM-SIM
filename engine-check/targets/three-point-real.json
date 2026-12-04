@@ -1,0 +1,17 @@
+{
+  "source": "NBA.com tracking tables (shots by closest defender; catch-and-shoot; pull-up) as scraped in github.com/gabriel1200/site_Data, folders 2024 / 2025 / 2026 (season ending year), regular season, summed over teams / players. Read 2026-12-01. League totals match the official 3PA and 3P%.",
+  "byDefenderDistance": {
+    "2023-24": { "total3PA": 85323, "pct": 36.6, "wideOpen": { "share": 52.3, "pct": 39.1 }, "open": { "share": 36.8, "pct": 35.0 }, "tight": { "share": 10.4, "pct": 29.6 }, "veryTight": { "share": 0.5, "pct": 27.1 } },
+    "2024-25": { "total3PA": 92299, "pct": 36.0, "wideOpen": { "share": 50.9, "pct": 38.9 }, "open": { "share": 38.8, "pct": 34.1 }, "tight": { "share": 9.9, "pct": 29.3 }, "veryTight": { "share": 0.4, "pct": 29.3 } },
+    "2025-26": { "total3PA": 90680, "pct": 36.0, "wideOpen": { "share": 52.3, "pct": 38.5 }, "open": { "share": 38.4, "pct": 33.8 }, "tight": { "share": 9.0, "pct": 30.3 }, "veryTight": { "share": 0.3, "pct": 32.4 } }
+  },
+  "byShotType": {
+    "2024-25": { "catchShoot": { "attempts": 64666, "pct": 37.3 }, "pullUp": { "attempts": 26839, "pct": 33.0 } },
+    "2025-26": { "catchShoot": { "attempts": 65157, "pct": 37.1 }, "pullUp": { "attempts": 24360, "pct": 33.1 } }
+  },
+  "shooters300plus": {
+    "2024-25": { "players": 125, "p10": 32.5, "median": 37.1, "p90": 41.6, "max": 44.6, "sd": 3.38 },
+    "2025-26": { "players": 99, "p10": 33.1, "median": 37.1, "p90": 40.8, "max": 44.8, "sd": 2.89 }
+  },
+  "definitions": "wide open = closest defender 6+ ft, open = 4-6 ft, tight = 2-4 ft, very tight = 0-2 ft"
+}

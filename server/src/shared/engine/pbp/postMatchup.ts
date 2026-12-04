@@ -1,9 +1,10 @@
+// AUTO-GENERATED from services/game/engine/pbp/postMatchup.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 import type { LivePlayer } from './pbpTypes.ts';
 import type { PlayTypeEra } from '../../types/simSettings.ts';
 import { resolvePlayTypeEra } from '../../game/config/playTypeProfiles.ts';
 
 /**
- * [2026-11-11] 포스트업 매치업 (POST_MATCHUP) — client 미러: services/game/engine/pbp/postMatchup.ts
+ * [2026-11-11] 포스트업 매치업 (POST_MATCHUP) — server 미러: server/src/shared/engine/pbp/postMatchup.ts
  *
  * 맨투맨 포스트업은 수비수를 먼저 정하고(possessionHandler), 공격 포스트 힘과 수비 포스트 저항을 비교한
  * 포스트 대결로 슛 위치를 확정한다. 지역방어 포스트업은 위치가 수비수(앵커)를 정하므로 지금처럼 위치 먼저.

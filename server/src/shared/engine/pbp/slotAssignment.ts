@@ -1,5 +1,6 @@
+// AUTO-GENERATED from services/game/engine/pbp/slotAssignment.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 /**
- * slotAssignment.ts — 코트 슬롯(PG·SG·SF·PF·C) 배정 규칙 (client 미러: services/game/engine/pbp/slotAssignment.ts)
+ * slotAssignment.ts — 코트 슬롯(PG·SG·SF·PF·C) 배정 규칙 (server 미러: server/src/shared/engine/pbp/slotAssignment.ts)
  *
  * [2026-10-22] 코트에는 항상 PG·SG·SF·PF·C 다섯 슬롯이 하나씩 있다. LivePlayer.position은 "지금 맡은 슬롯"이고,
  * 엔진의 매치업(같은 슬롯끼리 수비)·PnR 롤/팝 자격·포스트업 풀 등이 이 값을 쓴다. 이전에는 교체 경로마다 슬롯을

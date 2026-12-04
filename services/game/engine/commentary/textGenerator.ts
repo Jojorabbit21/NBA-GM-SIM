@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../../utils/engineRng';
 import { LivePlayer } from '../pbp/pbpTypes';
 import { PlayType } from '../../../../types';
 import type { PlayContext } from '../pbp/playTypes';
@@ -8,7 +9,7 @@ import { getInjuryBodyPart, LOWER_BODY_PARTS } from '../injuryGrades';
 /**
  * Helper to pick a random string from an array
  */
-const pick = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)];
+const pick = (arr: string[]) => arr[Math.floor(rnd() * arr.length)];
 
 /**
  * 킥아웃 커멘터리 풀 구조 — zone(3PT/Rim/Paint/Mid)에 더해 Rim은 레이업/덩크, Paint는

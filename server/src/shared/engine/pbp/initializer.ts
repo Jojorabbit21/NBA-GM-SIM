@@ -1,4 +1,6 @@
+// AUTO-GENERATED from services/game/engine/pbp/initializer.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
+import { rnd } from '../../utils/engineRng.ts';
 import { Team, GameTactics, DepthChart, Player } from '../../types.ts';
 import { LeagueCoachingData } from '../../types/coaching.ts';
 import { TeamState, LivePlayer } from './pbpTypes.ts';
@@ -22,7 +24,7 @@ function drawShotForm(offConsist: number): number {
     const c = SIM_CONFIG.SHOT_FORM;
     if (!c.ENABLED) return 0;
     const size = Math.min(c.SIZE_MAX, Math.max(0, 100 - offConsist) * c.SIZE_PER_POINT);
-    return Math.random() < c.BIG_NIGHT_CHANCE ? size : -size * c.BIG_NIGHT_CHANCE / (1 - c.BIG_NIGHT_CHANCE);
+    return rnd() < c.BIG_NIGHT_CHANCE ? size : -size * c.BIG_NIGHT_CHANCE / (1 - c.BIG_NIGHT_CHANCE);
 }
 
 /**

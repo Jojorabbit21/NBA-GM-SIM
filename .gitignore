@@ -44,3 +44,6 @@ scripts/
 
 # 벤치마크 리서치용 외부 레퍼런스 클론 (docs/research/zengm-benchmark-analysis.md)
 zengm-master/
+
+# engine-check: measurement outputs stay local
+engine-check/measure/

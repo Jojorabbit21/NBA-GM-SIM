@@ -1,9 +1,10 @@
+// AUTO-GENERATED from services/game/engine/pbp/tacticSchedule.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 // tacticSchedule.ts — 시간별 전술 세트(1번 / 2번 / 클러치). [2026-10-23]
 // GameTactics.sliders = 1번, altSliders = 2번, clutchSliders = 클러치(clutchEnabled !== false일 때만 — initializer가 걸러서 TacticSets.clutch로 넘김).
 // sliderSchedule = 48자 문자열('0'|'1'|'2'), 인덱스 = 경기 분. '0'=미지정. 엔진은 '2'만 2번, 나머지(미지정 포함)는 1번.
 // 필드가 없으면 48분 전부 1번(기존 단일 전술).
 // 클러치 판정은 엔진 isClutch(4Q 이후 ≤5:00, 점수차 ≤10)를 그대로 받는다 — 클러치가 타임라인보다 우선.
-// 서버 미러 — 원본: services/game/engine/pbp/tacticSchedule.ts (둘 다 같이 고칠 것)
+// 엔진(stepPossession)과 전술 화면이 함께 쓰는 순수 모듈 — 서버 미러: server/src/shared/engine/pbp/tacticSchedule.ts
 import type { TacticalSliders } from '../../types.ts';
 import type { TeamState } from './pbpTypes.ts';
 

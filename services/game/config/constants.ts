@@ -1,11 +1,5 @@
 
 export const SIM_CONFIG = {
-    GAME_ENV: {
-        BASE_POSSESSIONS: 98, // [Update] Adjusted to modern NBA average (approx 100)
-        HOME_ADVANTAGE: 0.02,
-        PACE_SLIDER_IMPACT: 0.02, 
-        SCORING_MODIFIER: 0.94, 
-    },
     FATIGUE: {
         DRAIN_BASE: 1.5,
         BENCH_RECOVERY_RATE: 3.0,
@@ -14,11 +8,6 @@ export const SIM_CONFIG = {
         HALFTIME_RECOVERY: 5,       // 하프타임(2Q→3Q) 시 전 선수 기본 회복량
         RECOVERY_STAMINA_FACTOR: 0.30,    // 회복 시 Stamina 영향 계수
         RECOVERY_DURABILITY_FACTOR: 0.20, // 회복 시 Durability 영향 계수
-        STAMINA_SAVE_FACTOR: 0.015,
-        DURABILITY_FACTOR: 0.005,
-        FATIGUE_PENALTY_LOW: 0.02,
-        FATIGUE_PENALTY_MED: 0.10,
-        FATIGUE_PENALTY_HIGH: 0.25,
         REST_DAY_RECOVERY: 40,          // 비경기일 1일 휴식 시 기본 회복량 (stamina/durability 보정 적용)
 
         // [defIntensity 체력 트레이드오프] 1단계 +5%p(드레인 절약) ~ 10단계 -8%p(드레인 추가) 선형
@@ -27,13 +16,6 @@ export const SIM_CONFIG = {
         // [pace 체력 트레이드오프] [2026-10-25] 중립 기준 대칭 커브(%) — 1단계 −8 / 5단계 0 / 10단계 +30 (하네스 F30).
         // 이전: THRESHOLD 5 / BASE 5 / PER_LEVEL 2 (pace ≥ 5만, 5단계 +5% ~ 10단계 +15%)
         PACE_FATIGUE_CURVE: [[1, -8], [5, 0], [10, 30]] as [number, number][],
-    },
-    STATS: {
-        STL_BASE_FACTOR: 0.08,
-        BLK_GUARD_FACTOR: 0.015,
-        BLK_BIG_FACTOR: 0.05,
-        AST_BASE_FACTOR: 0.25,
-        TOV_USAGE_FACTOR: 0.20,
     },
     SHOOTING: {
         // [Normalization v3] bonusHitRate가 이제 실제 적용됨 → 기본값 하향 재조정
@@ -134,6 +116,10 @@ export const SIM_CONFIG = {
         // 실제 레이팅 분포 기준(perDef 중앙값 69 vs 3점/미드 공격 중앙값 77~78,
         // intDef 중앙값 59 vs 레이업/덩크 중앙값 72~79)으로 breakpoint 보정 — 인테리어(intDef)가
         // 퍼리미터(perDef)보다 전반적으로 9~10점 낮게 분포돼 있어 커브를 분리했다.
+        // [2026-12-04] 수비 강도 한 단계가 슛 성공률에서 깎는 크기(× 매치업 곡선) — 이전에는 식 안에 0.006으로 박혀 있었다.
+        //   골밑(림·페인트)만 0.010으로 올림: 0.006에서는 견제 이득이 파울 대가의 절반이라 어느 팀이든 강도를 낮추는 쪽이 유리했다
+        //   (10단계 − 1단계 기대 득실이 팀 수비력과 무관하게 전부 음수). 0.010이면 주전 수비 평균 72 안팎에서 부호가 갈린다. 외곽은 그대로
+        DEF_INTENSITY_HIT: { INTERIOR: 0.010, PERIMETER: 0.006 },
         DEF_INTENSITY_MATCHUP_CURVE_PERIMETER: [   // 3PT/Mid — 수비자 perDef 기준
             [-40, 0.0], [-20, 0.25], [-8, 0.45], [5, 0.75], [15, 1.0],
         ] as [number, number][],
@@ -222,8 +208,10 @@ export const SIM_CONFIG = {
         // 자체보다 "골밑을 얼마나 많이 지키느냐"가 파울률을 지배하고 있었음(BASE_RATE_RIM이
         // BASE_RATE_3PT의 5배가 넘어서, 스킬 할인보다 존 노출 자체가 훨씬 큰 변수) — 29팀 453명
         // 실제 로스터로 1280~10000경기 실측 후 확정(docs/history/dev-log.md 참고).
-        BASE_RATE_RIM: 0.10,
-        BASE_RATE_PAINT: 0.08,     // Floater/Paint (Rim과 Mid 사이)
+        // [2026-12-02] 0.10 → 0.133, PAINT 0.08 → 0.106 — '못 막는다고 파울이 늘지는 않는다'(WEAK_DEFENDER_FOULS_MORE false)로 줄어든 리그 자유투를
+        //   이전 수준으로 되돌리는 값(현역 시험대 23.3 → 19.5 → 23.x). 그 스위치를 true로 되돌릴 때는 0.10 / 0.08로.
+        BASE_RATE_RIM: 0.133,
+        BASE_RATE_PAINT: 0.106,     // Floater/Paint (Rim과 Mid 사이)
         BASE_RATE_MID: 0.045,      // 미드레인지 (잡다한 슈팅파울)
         BASE_RATE_3PT: 0.025,      // 3점 슈팅파울 (착지 공간 침범 등)
 
@@ -309,15 +297,11 @@ export const SIM_CONFIG = {
         MANIPULATOR_SHOTIQ_THRESHOLD: 88,
         MANIPULATOR_BONUS: 0.03,
 
-        // And-1 drawFoul 커브 스케일 (DRAW_FOUL_CURVE × 이 값)
-        // [2026-11-11] 자유투 패키지 ② 앤드원 (client·server 미러) — 0.15 → 0.35, 기본 확률(이전 하드코딩 골밑 0.03·그 외 0.012) 상향.
-        //   실제 팀경기당 앤드원 자유투 2.38(pbpstats 2025-26) vs 이전 엔진 0.71 → 2.29.
-        AND1_CURVE_SCALE: 0.35,
-        AND1_BASE_INTERIOR: 0.10,   // Rim/Paint
-        AND1_BASE_OTHER: 0.03,      // Mid/3PT
-        // [2026-11-13] 위 AND1_BASE_*·AND1_CURVE_SCALE은 더 이상 쓰지 않는다(롤백용 보존) — 앤드원은 "보류된 슈팅 파울 + 슛 성공"으로만 생긴다.
+        // [2026-11-13] 앤드원은 "보류된 슈팅 파울 + 슛 성공"으로만 생긴다(사용자 결정, 커밋 c01fa4e9 · Fly v244).
         //   AND1_MAKE_FACTOR: 파울당한 슛의 성공 확률 = 성공률 × 이 값. 앤드원 비중이 성공률에서 자연히 나온다
-        //   (실제 슈팅 파울 중 앤드원 19~26%, 엔진 컷 27·아이솔 19·풋백 23%). docs/plan/shooter-selection-plan.md 5-15 (client·server 미러)
+        //   (실제 슈팅 파울 중 앤드원 19~26%, 엔진 컷 27·아이솔 19·풋백 23%). docs/plan/shooter-selection-plan.md 5-15
+        //   [2026-12-01] 슛이 들어간 뒤 따로 굴리던 예전 방식의 상수(AND1_CURVE_SCALE 0.35 · AND1_BASE_INTERIOR 0.10 · AND1_BASE_OTHER 0.03 ·
+        //   SHOT_DEFENSE.AND1_MULT)는 삭제했다 — 값은 git 이력과 배포 엔진 보관본(server/src/engineSnapshots/v253)에 있다.
         AND1_MAKE_FACTOR: 0.35,
         // [2026-11-13] 상황별 접촉 배율 — 기본 접촉(존 기본값 + RIM_CONTACT_ADD + PLAYTYPE_CONTACT)에만 곱한다(능력치·수비수·슬라이더 항 제외).
         //   Synergy 2025-26 플레이별 슛 시도당 슈팅 파울(아이솔 14.6·PnR 11.4·포스트 16.9·속공 13.8·컷 16.0·롤 11.6·풋백 13.1·핸드오프 9.8·
@@ -334,6 +318,11 @@ export const SIM_CONFIG = {
         //   골밑 수비(골밑 장면) 또는 외곽 수비만 본다. 이전: 능력 65% + 수비 일관성 35%(프레스 파울 배율은 수비 일관성). false = 이전 식.
         //   기준점 70/72 → 69/71: 현역 시험대의 파울·자유투 총량이 유지되는 값(파울 20.09 → 20.02·자유투 25.03 → 25.15). false로 되돌릴 때는 기준점도 70/72로.
         FOUL_SKILL_ABILITY_ONLY: true,
+        // [2026-12-02] 수비를 못한다고 파울이 늘지는 않는다(사용자 결정: "수비 능력치가 낮으면 그냥 수비를 안 하는 것"). false면 맡은 수비수의
+        //   실력 항은 파울을 줄이는 쪽으로만 작용한다 — 배율은 1을 넘지 않고, 실력 가산 곡선(골밑·외곽·3점)의 + 구간은 0. 못 막는 대가는 견제 약화(성공률)로만 치른다.
+        //   이전에는 내곽 수비가 낮은 선수가 골밑 슛을 막으면 성공률도 오르고 파울도 최대 2.6배라 이중 부과였고, 골밑 슛을 전부 앵커가 막는 지역방어가
+        //   그만큼 유리했다. true = 이전 동작.
+        WEAK_DEFENDER_FOULS_MORE: false,
         DEFENDER_SKILL_MULT: { SLOPE: 0.40, PIVOT_INTERIOR: 69, PIVOT_PERIMETER: 71, MIN: 0.2, MAX: 2.6 },
 
         // [2026-11-11] 자유투 패키지 ① 3점 슈팅 파울 전용 공식 (client·server 미러) — 위 존 공통 공식을 3점에서는 이걸로 교체:
@@ -690,6 +679,16 @@ export const SIM_CONFIG = {
         OPEN_BONUS: 0.097,
         OPEN_PAINT_MULT: 0.98,
     },
+    // [2026-12-04] 선수 지침 중 수비 강도를 움직이는 것들의 크기(단계 수, 사용자 확정) — rimDef = 림·페인트(골밑 수비 지침), contest = 미드·3점(컨테스트 지침).
+    //   ±2단계는 효과가 전부 오차 안이라 4로 정함. 크기만 다를 뿐 식은 팀 수비 강도 슬라이더와 같다
+    //   HELP_WEIGHT_MULT(사용자 확정 12-04): 도움 수비 지침 — 도움 수비수 추첨 가중치에 "적극 가담" × 2, "자리 지킴" ÷ 2. 지정 방식(그 선수만 간다)은 한 명이 팀 도움 수비의 절반을
+    //   독점하고 뛰어난 도움 수비수가 있는 팀에 대가 없는 +1.75점이라 쓰지 않았다
+    //   CATCH_WEIGHT_MULT(사용자 확정 12-04): 받는 슛 지침 — 받아서 쏘는 장면의 선정 가중치에 늘림 × 2, 줄임 ÷ 2(도움 수비와 같은 "두 배 / 절반").
+    //   기획 출발값 1.4는 36분당 득점 ±1점이라 변화가 잘 안 보였다. 2에서도 가장 좋은 조합의 득실이 +0.4 안(지배 전략 없음)
+    //   USAGE_MULT(사용자 확정 12-05): ① 공격 비중 — 공을 쥐는 장면의 선정 가중치 배율(최소 / 줄임 / 늘림). 두 배 계열(0.5 / 2)은 에이스 늘림 하나로 +0.63,
+    //     몰아주기 평균 +1.01이라 쓰지 않았다. 몰아주기(에이스 늘림 + 나머지 최소)는 패스 좋은 에이스 팀에서 +1.6~2.0 — 공을 쥔 만큼 지치는 대가는 추후 과제 12번
+    //   SHOT_PASS_STEP(사용자 확정 12-05): ② 슛·패스 — 공을 쥔 장면에서 슛·패스 선호(−1~+1)에 더하는 크기
+    PLAYER_INSTRUCTION: { RIM_STEP: 4, CONTEST_STEP: 4, HELP_WEIGHT_MULT: 2, CATCH_WEIGHT_MULT: 2, USAGE_MULT: { MIN: 0.25, DOWN: 0.7, UP: 1.4 }, SHOT_PASS_STEP: 0.5 },
     // Steal System (커브 기반 재설계)
     STEAL: {
         // [2026-11-07] 온볼 스틸은 공을 직접 드리블·포스트업하는 플레이에만(possessionHandler onBallExposed) — 노출 플레이가 줄어
@@ -708,10 +707,13 @@ export const SIM_CONFIG = {
         // 패스 플레이 전용, 주 수비자 외 4명 각각 판정
         // [2026-10-24] 약 4배 상향 + 상위 평탄화(A, 사용자 결정) — 팀당 경기 레인 스틸 0.96 → 2.87. 상위 급경사를 그대로 키우면
         // 엘리트 스틸러가 다른 4명의 패스까지 가로채 SPG 3.7+가 나왔음. 이전: [40,.001] [55,.002] [70,.004] [80,.006] [85,.009] [90,.013] [95,.022] [99,.028]
+        // [2026-12-03] × 2.5 (사용자 결정) — 가로채는 주체가 4명에서 2명(받는 선수의 수비수·패서의 수비수)으로 줄어 스틸 총량이 내려간 것을 이전 수준으로.
+        //   패서 저항(PASSACC_RESIST_COEFF)도 같은 배율로 올려 패스 정확도의 상대적 무게를 유지. 도움 수비 스틸도 이 곡선을 쓴다(같이 오름).
+        //   이전: [40,.005] [55,.009] [70,.016] [80,.022] [85,.027] [90,.033] [95,.040] [99,.045]
         LANE_STEAL_CURVE: [
-            [40, 0.005], [55, 0.009], [70, 0.016],
-            [80, 0.022], [85, 0.027], [90, 0.033],
-            [95, 0.040], [99, 0.045],
+            [40, 0.0125], [55, 0.0225], [70, 0.040],
+            [80, 0.055], [85, 0.0675], [90, 0.0825],
+            [95, 0.100], [99, 0.1125],
         ] as [number, number][],
 
         // 공격자 볼스킬 저항 계수 (온볼 스틸 확률에서 감산)
@@ -721,7 +723,22 @@ export const SIM_CONFIG = {
 
         // 패스 정확도 저항 계수 (패싱레인 스틸 확률에서 감산)
         // passAcc 90 → 레인 스틸 확률 -1%, passAcc 50 → +1%
-        PASSACC_RESIST_COEFF: 0.0005,
+        PASSACC_RESIST_COEFF: 0.00125,   // [2026-12-03] 0.0005 → × 2.5 (레인 곡선과 같은 배율)
+
+        // [2026-12-03] 스틸 현실화(사용자 결정) — 둘 다 false면 이전 동작
+        LANE_RECEIVER_DEFENDER_ONLY: true,   // 패싱레인 스틸은 받는 선수를 맡은 수비수만(이전: 그 수비수를 뺀 4명이 각각 판정)
+        LANE_PASSER_DEFENDER: true,          // 위가 켜졌을 때 패서를 맡은 수비수도 후보에 포함(매치업 표)
+        LAPSE_NO_STEAL: true,
+        // [2026-12-03] 손질 파울(사용자 결정) — 공 가진 선수를 맡은 장면에서 온볼 스틸 확률 × PER_STEAL × 수비 실력 파울 배율 × 파울 트러블 배율. ENABLED false = 이전(없음)
+        REACH_FOUL: { ENABLED: true, PER_STEAL: 0.5 },
+        // [2026-12-03] 스틸 지침(선수 지침 `steal`, 사용자 결정) — 온볼 스틸에만 적용, 지침이 없으면 아무것도 읽지 않는다.
+        //   적극: 스틸 × (1 + REWARD_K × 원래 확률), 못 뺏은 장면에서 BEATEN_BASE + (REF − 수비 실력) × SLOPE 확률로 제쳐짐.
+        //   자제: 손을 뻗지 않는다 — 스틸 × (1 − REWARD_K × 원래 확률), 손질 파울 없음, 제쳐짐 없음.
+        //   시험 후 버린 것(dev-log 12-03): 두 번째 스틸 주사위, 자제 = 스틸 ÷ 1.4, 지침 없는 선수의 평소 제쳐짐, 손질 파울 횟수 기준, 제쳐짐 실력의 장면 기준
+        GAMBLE: {
+            REWARD_K: 2.2,                   // 원래 확률 18%면 적극 ×1.40·자제 ×0.60, 10%면 ×1.22·×0.78, 3.6%면 ×1.08·×0.92
+            BEATEN_BASE: 0.35, BEATEN_REF: 72, BEATEN_SLOPE: 0.01, BEATEN_MIN: 0.10, BEATEN_MAX: 0.70,   // 실력 50 → 57%, 72 → 35%, 90 → 17%, 97+ → 10%
+        },
 
         // [2026-10-23] PRESS_STEAL/TOV/LANE_STEAL_COEFF 삭제 — 프레스 효과는 FULL_COURT_PRESS(포세션 시작 단계)로 이전
     },
@@ -854,6 +871,10 @@ export const SIM_CONFIG = {
         // [2026-11-17] 0.7 → 0.3 (사용자 결정) — 놓아준 장면에는 견제의 30%만 남는다. 수비 일관성이 놓아주는 빈도를 맡게 되면서, 그 능력치의 무게가
         //   이전 등급 가산((일관성 − 70) × 0.3)과 같은 수준이 되는 값(식으로 계산: 0.7이면 약 40%, 0.5면 약 70%, 0.3이면 약 100%). 리그 평균은 위 보정 배율이 유지한다.
         LAPSE_CONTEST_MULT: 0.3,
+        // [2026-12-03] 사용자 결정 — 놓아준 장면에서 그 수비수 본인의 2점 슛 블락 확률에 곱한다. 견제에 남는 몫(LAPSE_CONTEST_MULT)과 같은 0.3:
+        //   늦게 따라가서 쳐내는 블락은 남지만, 제대로 붙은 수비수와 같은 확률은 아니다. 3점은 오픈 단계가 이미 줄이고(와이드 오픈 × 0.15), 림 프로텍터의 개입 블락은 무관.
+        //   1 = 이전 동작(놓아줬어도 붙은 장면과 같은 확률: 림 7.2% vs 6.8%). 측정: 블락 현역 4.3 → 4.0·레전드 4.9 → 4.8, 득점 +0.35 / +0.13 (dev-log 12-03)
+        LAPSE_BLOCK_MULT: 0.3,
         // [2026-11-17] 수비 일관성 재설계(사용자 결정) — 놓아주는 빈도의 주인을 수비 일관성(유저에게 보이는 능력치)으로 옮긴다.
         //   놓아줄 확률 = (100 − 수비 일관성 × 체력 배율) × PER_POINT × (1 − 수비 의지). 체력 배율 = conditionSkillFactor(0.5 + 컨디션 ÷ 200, 아키타입 점수와 같은 식).
         //   PER_POINT 0.005 = 현역 시험대의 평균 놓아줄 확률이 이전(LAPSE_BASE 15%)과 같아지는 값 → 위 LAPSE_BASE 기준 보정(파울 ÷ (1 − BASE) 등)이 그대로 맞는다.
@@ -946,6 +967,16 @@ export const SIM_CONFIG = {
 
         // fullCourtPress × zoneFreq 감쇠 — 존 비중 높을수록 프레스 효과 최대 50%까지 감소
         PRESS_ZONE_DAMPEN_PER_LEVEL: 0.5 / 9,
+
+        // [2026-12-02] 속공에는 지역방어를 적용하지 않는다(사용자 결정) — 성공률 보정은 원래 속공을 뺐는데 수비수 배정(골밑 앵커)은
+        //   속공 레이업에도 걸려 있었다. false = 이전 동작.
+        SKIP_TRANSITION: true,
+        // [2026-12-02] 숙련도(zoneUsage)의 대가 — 골밑에 몰려 설수록 박스아웃할 상대를 놓친다(사용자 결정).
+        //   지역방어 공격권에서 빗나간 슛의 공격 리바운드 확률 += (zoneUsage − 5) × ORB_PER_LEVEL. 내곽 억제(INTERIOR_COEFF)와 같은 기준점(5)이라
+        //   기본 전술의 리그 수치는 변하지 않는다. 0 = 이전 동작.
+        //   크기: 빈도 10에서 숙련 10과 숙련 1의 득실 차이(칸당 3,480경기) — 0.010이면 레전드 0.0·현역 −1.5(숙련 1이 유리),
+        //   0.007이면 레전드 +0.85·현역 −0.4 → 양쪽 다 1점 안쪽인 0.007.
+        ORB_PER_LEVEL: 0.007,
     },
     // Playmaking Archetypes (플레이메이킹 히든 아키타입)
     PLAYMAKING: {
@@ -1075,13 +1106,36 @@ export const SIM_CONFIG = {
         PAINT_JUMPER_WEIGHT: 0.6,        // closeShot 기반 페인트존 점퍼 가중치
     },
     // Shot Defense: shotType별 수비 차등 (flowEngine + possessionHandler)
+    // [2026-12-01] 3점 오픈 단계(R5-2, docs/plan/three-point-openness-plan.md) — 3점마다 와이드 오픈 / 오픈 / 견제를 한 번 정한다.
+    //   ENABLED false = 이전 동작 그대로(난수 호출 순서까지 같다) — 끈 상태가 R4까지의 기준(pre-r5-*)과 86/86임을 켜기 직전에 확인했다.
+    //   켜면 3점에 붙던 '열림' 가산(플레이 기본 가산·지역방어 3점 보정·오픈 감지·프레스 뚫림·스크린 결과·수비 강도·드롭/헤지 핸들러 보정)은
+    //   성공률에 직접 더하지 않고, 합 ÷ RATE_SPAN만큼 분포를 열린 쪽으로 민다(pbp/threeOpenness.ts). 스위치 혼선·놓아주기·트레일러는 와이드 오픈.
+    //   성공률에는 단계의 견제 배율(CONTEST × 기준 수비 등급 DEF_REF)과 견제 단계 고정 감점(CONTEST_FLAT)만 들어간다 — 붙었을 때의 감점은 누가 막든 같다.
+    //   수비수 개인의 외곽 수비는 '얼마나 자주 붙느냐'로 옮겼다: (수비 등급 − DEF_REF) × 예전 견제 계수(SHOT_DEFENSE.CONTEST)만큼 분포를 견제 쪽으로 민다(효과 크기는 예전과 같다).
+    //   속도 격차(슈터 − 수비수)도 예전 크기 × GAP_MULT만큼 분포를 민다(성공률에 직접 더하지 않는다). 수비수 속도만 보는 방식(클로즈아웃)은
+    //   시험 후 채택하지 않았다 — 센터의 와이드 오픈 비중이 78%로 실제(67%)를 넘는다. 격차 방식은 68%.
+    //   블락: 맡은 수비수의 3점 블락 확률에도 단계의 견제 배율을 곱한다(수비수가 멀리 있는 슛은 막히지 않는다).
+    //   목표(실제 2023-24 ~ 2025-26, engine-check/targets/three-point-real.json): 비중 52 / 38 / 10, 성공률 38.8 / 34.3 / 29.7.
+    THREE_OPENNESS: {
+        ENABLED: true,   // [2026-12-01] 켬(사용자 결정). 이전 엔진과의 대조 기준은 engine-check/baseline/pre-r5-*
+        // 슛 종류별 기본 분포 [와이드 오픈, 오픈] — 주사위(0~1) + 밀기가 (1 − 와이드) 이상이면 와이드 오픈, (1 − 와이드 − 오픈) 미만이면 견제.
+        //   밀기가 평균적으로 +라서(캐치앤슛은 플레이 기본 가산만으로 +0.4~0.9) 값이 음수일 수 있다. 현역 시험대 3,480경기로 맞춘 값.
+        BASE: { CatchShoot: [-0.12, 0.90], Pullup: [-0.8, 1.38] } as Record<string, [number, number]>,
+        // 밀기 = 가산 합 ÷ RATE_SPAN. 이웃한 두 단계의 성공률 차이(약 4.5%p)에 맞춘 값 — 가산 1%p가 예전처럼 성공률 약 1%p로 돌아온다.
+        //   (와이드 오픈과 견제의 전체 차이 0.09로 두면 한 슛이 넘나드는 경계가 하나뿐이라 효과가 절반 이하로 줄었다)
+        RATE_SPAN: 0.045,
+        CONTEST: { wide: 0.15, open: 0.8, contest: 1.0 },
+        DEF_REF: 70,
+        CONTEST_FLAT: 0.02,
+        GAP_MULT: 0.5,
+        OFFSET: 0.006,
+    },
     SHOT_DEFENSE: {
         // [2026-11-06] CatchShoot 1.0 → 0.8 (풀업과 같게) — 1.0이면 캐치앤슛이 풀업보다 수비 감점을 더 받아 실제(캐치앤슛 +3.3%p)와 반대였음.
         //   속공 트레일러 3점(TRANSITION_SHOT.TRAILER_CONTEST 0.8, 10-30)과 같은 논리. 측정: 캐치앤슛 35.1→36.4 (server 미러)
         CONTEST: { Dunk: 0.85, Layup: 1.0, Floater: 0.6, Hook: 0.5, Pullup: 0.8, Jumper: 0.85, Fadeaway: 0.4, CatchShoot: 0.8 } as Record<string, number>,
         // [2026-10-30] Dunk 0.85 → 0.45(엔진 묶음)
         BLOCK_MULT: { Dunk: 0.45, Layup: 1.0, Floater: 0.35, Hook: 0.55, Pullup: 0.7, Jumper: 0.6, Fadeaway: 0.25, CatchShoot: 1.0 } as Record<string, number>,
-        AND1_MULT: { Dunk: 1.5, Layup: 1.0, Floater: 0.3, Hook: 0.5, Pullup: 0.15, Jumper: 0.10, Fadeaway: 0.10, CatchShoot: 0.08 } as Record<string, number>,
         DUNK_STR_RESIST: 0.001,
         DUNK_VERT_RESIST: 0.0005,
     },
@@ -1130,8 +1184,10 @@ export const SIM_CONFIG = {
         EVADE_AGILITY: 0.4,
         EVADE_PERDEF: 0.3,
         EVADE_STRENGTH: 0.3,
-        CLEAN_CURVE: [[-30, 0.10], [-6, 0.35], [15, 0.60], [30, 0.70]] as [number, number][],
-        FAIL_CURVE: [[-30, 0.55], [-6, 0.30], [15, 0.15], [30, 0.10]] as [number, number][],
+        // [2026-12-02] 곡선의 양 끝을 실제 격차 분포(15분 이상 뛰는 빅맨 대 외곽 수비수)의 5%·95% 지점으로 당김 — 최저·최고 확률과 중앙(−6)은 그대로.
+        //   이전: CLEAN [[-30, 0.10], [-6, 0.35], [15, 0.60], [30, 0.70]] / FAIL [[-30, 0.55], [-6, 0.30], [15, 0.15], [30, 0.10]] (끝 값에 닿는 선수가 거의 없어 기울기가 누웠음)
+        CLEAN_CURVE: [[-22, 0.10], [-6, 0.35], [13, 0.70]] as [number, number][],
+        FAIL_CURVE: [[-22, 0.55], [-6, 0.30], [13, 0.10]] as [number, number][],
         CLEAN_BONUS: 0.05,      // 클린 스크린: 슈터 성공률 +5%p
         PARTIAL_BONUS: 0.02,    // 부분 성공: +2%p
         ZONE_MULT: 0.5,         // 지역 방어: 수비가 사람을 따라가지 않아 스크린 효과 절반
@@ -1140,6 +1196,13 @@ export const SIM_CONFIG = {
         HANDLER_CLEAN_BONUS: 0.03,
         HANDLER_PARTIAL_BONUS: 0,
         HANDLER_FAIL_PENALTY: 0.04,
+        // [2026-12-02] 롤·팝·핸드오프도 핸들러와 같은 값(클린 +HANDLER_CLEAN / 부분 +HANDLER_PARTIAL / 실패 −HANDLER_FAIL)으로 판정한다 — 스크린의 이득은
+        //   스크리너의 질에서만 나온다(사용자 결정). false = 이전 동작(CLEAN_BONUS / PARTIAL_BONUS / 0 — 실패해도 0, 누가 서든 평균 +2.6%p)
+        FINISHER_LIKE_HANDLER: true,
+        // [2026-12-02] 오프볼 스크린도 같은 판정(스크리너 대 슈터의 수비수)을 쓴다 — 보정은 핸들러 구조(+3 / 0 / −4)뿐이다.
+        //   플레이 기본 보너스(+2%p)와 체격 보너스(스크리너 점수 50 초과분 0~2%p)는 스크린 판정과 같은 내용이라 뺐다(11-06 핸들러와 같은 정리, 사용자 결정).
+        //   false = 이전 동작(판정 없음, 기본 +2%p + 체격 보너스)
+        OFFBALL_JUDGED: true,
         // [2026-11-06] 블리츠 트랩 탈출 격차 보정 — 클린 +, 실패 − (BLITZ.ESCAPE_CURVE 입력 격차에 더함). 헤지 실패 트랩엔 미적용(이중 부과 방지)
         BLITZ_ESCAPE_SHIFT: 10,
     },    // [2026-10-24] 블리츠 재설계 (possessionHandler.ts resolveBlitzTrap / playTypes.ts resolveBlitzPassOut)
@@ -1227,6 +1290,10 @@ export const SIM_CONFIG = {
         ROLE_SPLIT: true,
         PLAYSTYLE_SHOOTER_K: 0.25,  // 슛하는 역할(쥐고 만드는 슛·받는 슛): weight *= (1 + ps*K) — 슛 선호(+)일수록 슈터로 더 자주
         PLAYSTYLE_PASSER_K: 0.25,   // 공을 쥔 패서: weight *= (1 - ps*K) — 패스 선호(-)일수록 패서로 더 자주
+        // [2026-12-02] 롤맨·팝퍼 / 핸드오프 수신자를 뽑는 역할 — 'receiver' = 다른 받는 플레이와 같은 규칙(볼 소유 성향 반대, 팀 옵션 배율·에이스 하한 없음,
+        //   플레이 안 순위 배율은 유지). 'shooter' = 이전 동작(볼 소유 성향 정방향 + 팀 옵션 배율 — 11-13 재설계 때 범위에서 빠졌던 자리)
+        SCREEN_FINISHER_ROLE: 'receiver' as 'shooter' | 'receiver',
+        HANDOFF_RECEIVER_ROLE: 'receiver' as 'shooter' | 'receiver',
     },
     // Position Weight: PostUp/PnR_Roll 액터 선정에 포지션별 배율을 곱해 빅맨 편중을 보정
     // (아키타입 점수만으로는 C/PF/SF 간 실력 차이가 거의 없어 순수 스킬 경쟁으론 센터가 밀림 — 32 TEST 실측 확인)
@@ -1305,15 +1372,6 @@ export const SIM_CONFIG = {
         MINDSET_MAX: 1.6,
         // [2026-10-28] 포스트업·PnR 롤의 선택 시점 킥아웃(수비 상태를 보지 않는 판정)은 이 비율로 축소 — 나머지는 헬프 성공 킥아웃이 담당
         PRE_ROLL_SCALE: 0.5,
-    },
-    ISO_KICKOUT: {
-        PASSING_MIN: 40,
-        PASSING_MAX: 99,
-        PROB_MIN: 0,
-        PROB_MAX: 0.40,
-        CURVE_EXPONENT: 1.3,
-        PASSIQ_BONUS_NEUTRAL: 70,
-        PASSIQ_BONUS_SCALE: 0.02,
     },
     PNR_HANDLER_KICKOUT: {
         PASSING_MIN: 40,

@@ -1,4 +1,5 @@
 
+import { rnd, beginGameRng, bindGameRng, useGameRng } from '../../../../utils/engineRng';
 import { Team, GameTactics, DepthChart, SimulationResult, PbpLog, RosterUpdate, BoxDelta, BoxTick } from '../../../../types';
 import { LeagueCoachingData } from '../../../../types/coaching';
 import { SimSettings, DEFAULT_SIM_SETTINGS } from '../../../../types/simSettings';
@@ -178,6 +179,7 @@ export function applyTimeout(
     isUserCall: boolean = false,
     kind: 'team' | 'mandatory' = 'team',
 ): void {
+    useGameRng(state);
     const team = state.home.id === teamId ? state.home : state.away;
     if (team.timeouts <= 0) return;
 
@@ -274,6 +276,9 @@ export function createGameState(
         : (userTeamId === homeTeam.id && userTactics) ? userTactics : undefined;
     const aTactics = awayUserTactics ?? ((userTeamId === awayTeam.id && userTactics) ? userTactics : undefined);
 
+    // [2026-12-01] Engine randomness goes through utils/engineRng. simSettings.rngSeed (optional) makes the game replayable;
+    //   without it every roll is Math.random as before. Started here because team setup below already rolls dice.
+    beginGameRng(simSettings?.rngSeed);
     const state: GameState = {
         home: initTeamState(homeTeam, hTactics, homeDepthChart, tendencySeed, simSettings?.archetypesEnabled, coachingData, preserveDraftOrder),
         away: initTeamState(awayTeam, aTactics, awayDepthChart, tendencySeed, simSettings?.archetypesEnabled, coachingData, preserveDraftOrder),
@@ -316,6 +321,7 @@ export function createGameState(
         timeoutPeriod: { slots: 0, firstTeamId: null, lateCapApplied: false },
         lastTimeoutSec: { home: -9999, away: -9999 },
     };
+    bindGameRng(state);
 
     // 원본 로테이션 맵 deep copy (경기 중 절대 수정 안함)
     [state.home, state.away].forEach(team => {
@@ -513,7 +519,7 @@ function buildDribbleOutResult(state: GameState): PossessionResult {
 function buildHeaveResult(state: GameState, plan: Extract<EndShotPlan, { kind: 'heave' }>): PossessionResult {
     const offTeam = state.possession === 'home' ? state.home : state.away;
     const defTeam = offTeam === state.home ? state.away : state.home;
-    const made = Math.random() < plan.hitProb;
+    const made = rnd() < plan.hitProb;
     return {
         type: made ? 'score' : 'miss', offTeam, defTeam, actor: plan.shooter, points: made ? 3 : 0, isAndOne: false,
         isSwitch: false, isZone: false, zone: '3PT', subZone: 'zone_atb3_c', shotType: 'Pullup',
@@ -639,6 +645,7 @@ function runSubstitutionCycle(state: GameState, currentMinute: number, currentTo
 }
 
 export function stepPossession(state: GameState): StepResult {
+    useGameRng(state);
     // ── A. 쿼터 전환 처리 (이전 스텝에서 gameClock가 0이 됐을 때 진입) ──
     // resume 후 첫 call: 새 쿼터 셋업만 하고 B로 fall-through → 첫 포세션까지 한 번에 실행
     // (hook이 isQuarterEnd를 감지해 pause → resume → 이 경로 진입 순서)
@@ -794,7 +801,7 @@ export function stepPossession(state: GameState): StepResult {
         : state.preSampledPossessionTime !== undefined ? Math.min(state.gameClock, state.preSampledPossessionTime)
         : calculatePossessionTime(state, offTeam.tactics.sliders, result.playType);
     const plannedTime = timeTaken;   // [2026-11-16] 파울로 끊기기 전 계획한 공격 시간 — 재개 공격이 남은 만큼만 쓴다(아래 resumePlanLeft)
-    if (isNonBonusFoul && !result.isIntentional) timeTaken = Math.max(1, Math.round(timeTaken * (0.25 + Math.random() * 0.5)));
+    if (isNonBonusFoul && !result.isIntentional) timeTaken = Math.max(1, Math.round(timeTaken * (0.25 + rnd() * 0.5)));
 
     // [2026-11-05] 상황별 클락 운영(2-for-1·마지막 공격·샷클락 끝까지·서두르기·시간 끌기) — 별도 안내 줄 대신 이번 공격의 플레이 줄 앞에
     //   운영 문장을 이어 붙여 한 줄로("브루클린, 리드를 지키며 샷클락을 길게 씁니다. 케빈 듀란트, …", 사용자 결정 — 구어체, 아래 applyPossessionResult 뒤). 같은 공격권 안의 같은 운영(비보너스 파울·공격 리바운드로 이어진 공격)은 한 번만 (server 미러 참조)
@@ -1096,7 +1103,7 @@ function _handleGameEnd(state: GameState): StepResult {
     // 동점 → 버저비터 포세션
     if (state.home.score === state.away.score) {
         // 50/50으로 공격팀 결정
-        const buzzIsHome = Math.random() < 0.5;
+        const buzzIsHome = rnd() < 0.5;
         const savedPossession = state.possession;
         state.possession = buzzIsHome ? 'home' : 'away';
 
@@ -1161,6 +1168,7 @@ function _handleGameEnd(state: GameState): StepResult {
 // ─────────────────────────────────────────────────────────────
 
 export function extractSimResult(state: GameState): SimulationResult {
+    useGameRng(state);
     const mapToBox = (teamState: TeamState) => {
         return [...teamState.onCourt, ...teamState.bench].map(p => {
             let avgEffect = 0;
@@ -1288,6 +1296,7 @@ export function applyManualSubstitution(
     outId: string,
     inId: string
 ): void {
+    useGameRng(state);
     const userTeam = state.home.id === userTeamId ? state.home : state.away;
 
     const outPlayer = userTeam.onCourt.find(p => p.playerId === outId);

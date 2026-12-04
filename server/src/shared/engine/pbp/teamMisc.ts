@@ -1,9 +1,10 @@
+// AUTO-GENERATED from services/game/engine/pbp/teamMisc.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 import type { GameState, PossessionResult } from './pbpTypes.ts';
 import type { BoxTick, TeamMiscByGame, TeamMiscStats } from '../../types.ts';
 
 // [2026-11-05] 팀 미스크 득점 4종(POTV / FBPS / PITP / SPTS) 경기 중 누적. 정의는 types/engine.ts TeamMiscStats 참조.
 // 엔진 판정(어떤 공격권이 턴오버 직후·공격 리바운드 이후인지)을 그대로 따르므로 PBP 로그를 사후 분석하는 것과 같은 결과가 나온다.
-// client 미러: services/game/engine/pbp/teamMisc.ts
+// server 미러: server/src/shared/engine/pbp/teamMisc.ts
 
 /** 팀 턴오버로 집계되는 결과(statsMappers.recordPlayTypeStat의 tov 기준과 동일) */
 const TURNOVER_TYPES: ReadonlySet<PossessionResult['type']> = new Set(['turnover', 'offensiveFoul', 'shotClockViolation']);

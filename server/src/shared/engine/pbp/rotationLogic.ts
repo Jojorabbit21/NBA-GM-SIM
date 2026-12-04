@@ -1,3 +1,4 @@
+// AUTO-GENERATED from services/game/engine/pbp/rotationLogic.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
 import { GameState, TeamState, LivePlayer, RotationOverride, isOut } from './pbpTypes.ts';
 import { DepthChart, RotationOutReason } from '../../types.ts';
@@ -15,6 +16,7 @@ export interface SubRequest {
     reason: string;
 }
 
+/** 포지션 인접성 맵: 해당 포지션을 대체할 수 있는 인접 포지션 */
 // [2026-10-18] 로테이션 맵에 구멍(분당 출전 예정 5명 미만)이 있을 때의 비상 보충 파라미터.
 // 이전 규칙("코트 위 우선 > OVR")은 쉬어야 할 구간에도 코트 위 최고 OVR 선수를 계속 남겨 에이스 출전이 과다해졌다.
 // 시뮬 검증(docs/history/dev-log.md 2026-10-18): 보너스 4는 교체 진동이 현행보다 악화, 8 이상부터 안정.
@@ -36,6 +38,11 @@ const POSITION_ADJACENCY: Record<string, string[]> = {
     C:  ['PF'],
 };
 
+/**
+ * 뎁스차트에서 특정 포지션의 대체자 후보를 순서대로 반환
+ * 반환: Map<playerId, rank> — rank가 낮을수록 우선순위 높음
+ *   동일 포지션: rank 0~2 / 인접 포지션: rank 10~12
+ */
 function getDepthChartCandidates(
     depthChart: DepthChart | undefined,
     targetPosition: string,
@@ -44,6 +51,7 @@ function getDepthChartCandidates(
     const rankMap = new Map<string, number>();
     if (!depthChart) return rankMap;
 
+    // 1. 동일 포지션 뎁스차트 (rank 0, 1, 2)
     const posKey = targetPosition as keyof DepthChart;
     const chart = depthChart[posKey];
     if (chart) {
@@ -54,6 +62,7 @@ function getDepthChartCandidates(
         });
     }
 
+    // 2. 인접 포지션 뎁스차트 (rank 10, 11, 12 — 동일 포지션보다 항상 뒤)
     const adjacent = POSITION_ADJACENCY[targetPosition] || [];
     adjacent.forEach(adjPos => {
         const adjChart = depthChart[adjPos as keyof DepthChart];
@@ -69,6 +78,11 @@ function getDepthChartCandidates(
     return rankMap;
 }
 
+/**
+ * 1. RES(로테이션 제외) 멤버 중 대체 자원 찾기
+ * 정렬 기준: 1. 뎁스차트 순위 > 2. 동일 포지션 > 3. OVR 높은 순 > 4. 체력 높은 순
+ * [Update] 탈진(Shutdown) 상태인 선수는 1차적으로 배제함.
+ */
 function findResCandidate(team: TeamState, targetPosition: string, excludeIds: Set<string>, allowShutdown: boolean = false): LivePlayer | null {
     const candidates = team.bench.filter(p =>
         p.health === 'Healthy' &&
@@ -82,34 +96,45 @@ function findResCandidate(team: TeamState, targetPosition: string, excludeIds: S
 
     if (candidates.length === 0) return null;
 
+    // 뎁스차트 기반 우선순위 (없으면 빈 Map → 기존 로직으로 fallback)
     const depthRanks = getDepthChartCandidates(team.depthChart, targetPosition, excludeIds);
 
     candidates.sort((a, b) => {
+        // 1. 뎁스차트 순위 (낮을수록 우선, 없으면 Infinity)
         const aRank = depthRanks.get(a.playerId) ?? Infinity;
         const bRank = depthRanks.get(b.playerId) ?? Infinity;
         if (aRank !== bRank) return aRank - bRank;
 
+        // 2. 동일 포지션 우선 (뎁스차트에 없는 선수들 간 비교)
         const aPosMatch = a.position === targetPosition ? 1 : 0;
         const bPosMatch = b.position === targetPosition ? 1 : 0;
         if (aPosMatch !== bPosMatch) return bPosMatch - aPosMatch;
 
+        // 3. OVR 높은 순
         if (b.ovr !== a.ovr) return b.ovr - a.ovr;
 
+        // 4. 체력 높은 순
         return b.currentCondition - a.currentCondition;
     });
 
     return candidates[0];
 }
 
+/**
+ * 로테이션 맵(스케줄) 승계 (Source -> Target)
+ * Source의 남은 출전 시간을 Target에게 모두 넘기고, Source는 0분으로 만듦
+ */
 export function transferSchedule(team: TeamState, sourceId: string | null, targetId: string | null, currentMinute: number) {
     if (!sourceId || !targetId || !team.tactics.rotationMap) return;
-
+    
+    // 맵 초기화 확인
     if (!team.tactics.rotationMap[sourceId]) team.tactics.rotationMap[sourceId] = Array(48).fill(false);
     if (!team.tactics.rotationMap[targetId]) team.tactics.rotationMap[targetId] = Array(48).fill(false);
 
     const sourceMap = team.tactics.rotationMap[sourceId];
     const targetMap = team.tactics.rotationMap[targetId];
 
+    // 현재 시점부터 경기 끝까지 스케줄 이전
     for (let i = currentMinute; i < 48; i++) {
         if (sourceMap[i]) {
             targetMap[i] = true;
@@ -118,6 +143,9 @@ export function transferSchedule(team: TeamState, sourceId: string | null, targe
     }
 }
 
+/**
+ * 2. 승계 로직 (Succession Logic) - 지시 사항 엄수
+ */
 /**
  * [2026-10-23] 승계 후보의 컨디션 단계 — 영구 이탈(applyRotationSuccession)·파울 트러블 임시 벤치(benchForFoulTrouble) 공용.
  *  3 완전 불가: 시간을 비울 선수(outId), 퇴장, 경기 중 부상(checkAndApplyRotation은 Healthy만 투입하므로 시간을 줘도 못 뛴다 —
@@ -183,7 +211,8 @@ export function prepareOvertimeRotation(state: GameState, team: TeamState): void
 
 export function checkAndApplyRotation(state: GameState, teamState: TeamState, currentTotalSec: number) {
     const currentMinute = scheduleMinute(state);   // [2026-10-26] 연장 = 43+k
-
+    
+    // 1. 로테이션 맵 확인
     const map = teamState.tactics.rotationMap;
     const validSelectedIds = new Set<string>();
 
@@ -191,6 +220,7 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
          Object.entries(map).forEach(([pid, m]) => {
              if (m[currentMinute]) {
                  const p = [...teamState.onCourt, ...teamState.bench].find(lp => lp.playerId === pid);
+                 // 출전 가능 상태: 건강함 + 파울 6개 미만 + (사용자가 명시한 경우 Shutdown 무시하고 뜀)
                  if (p && p.health === 'Healthy' && !isOut(p)) {
                      validSelectedIds.add(pid);
                  }
@@ -198,6 +228,7 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
          });
     }
 
+    // 2. [Fallback] 5명이 안 채워졌을 때 (비상 상황)
     if (validSelectedIds.size < 5) {
         // 1단계: 건강하고 탈진하지 않은 선수 우선
         //  - benchReason(파울 트러블/탈진 임시 벤치) 보유자와 방금 내려온 선수는 제외 (모자라면 아래에서 완화)
@@ -218,6 +249,7 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
             );
         }
 
+        // 2단계(비상): 인원이 부족하면 탈진한 선수라도 포함 (기권패 방지)
         if (validSelectedIds.size + allAvailable.length < 5) {
             const tiredPlayers = [...teamState.onCourt, ...teamState.bench].filter(p =>
                 p.health === 'Healthy' && !isOut(p) && p.isShutdown && !validSelectedIds.has(p.playerId)
@@ -225,6 +257,7 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
             allAvailable = [...allAvailable, ...tiredPlayers];
         }
 
+        // 3단계(최후): 건강한 선수가 5명이 안 될 때 부상 선수라도 포함
         if (validSelectedIds.size + allAvailable.length < 5) {
             const injuredPlayers = [...teamState.onCourt, ...teamState.bench].filter(p =>
                 p.health === 'Injured' && !isOut(p) && !validSelectedIds.has(p.playerId)
@@ -264,6 +297,7 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
         }
     }
 
+    // 3. 실제 교체 실행 (5명 컷)
     let finalRequiredIds: string[] = Array.from(validSelectedIds);
     if (finalRequiredIds.length > 5) {
         // [2026-10-22] OVR 상위 5명만 남기던 방식 → 슬롯을 가장 잘 채우는 5명(동점이면 OVR 합). 하나뿐인 C가 잘리는 것 방지
@@ -274,9 +308,10 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
     }
 
     const currentOnCourtIds = teamState.onCourt.map(p => p.playerId);
-    const needsUpdate = finalRequiredIds.some(id => !currentOnCourtIds.includes(id)) ||
+    const needsUpdate = finalRequiredIds.some(id => !currentOnCourtIds.includes(id)) || 
                         currentOnCourtIds.some(id => !finalRequiredIds.includes(id));
 
+    // 반드시 5명이 확보된 경우에만 교체 실행 (안전장치)
     if (needsUpdate && finalRequiredIds.length === 5) {
         const slotsBefore = snapshotSlots(teamState);
         const toRemove = teamState.onCourt.filter(p => !finalRequiredIds.includes(p.playerId));
@@ -312,7 +347,7 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
         if (toRemove.length > 0 || toAdd.length > 0) {
              const inNames = toAdd.map(p => p.playerName).join(', ');
              const outNames = toRemove.map(p => p.playerName).join(', ');
-
+             
              state.logs.push({
                 quarter: state.quarter,
                 timeRemaining: formatTime(state.gameClock),
@@ -324,22 +359,31 @@ export function checkAndApplyRotation(state: GameState, teamState: TeamState, cu
     }
 }
 
+/**
+ * 4. 강제 교체 (부상/퇴장)
+ */
 export function forceSubstitution(state: GameState, team: TeamState, outPlayer: LivePlayer, reason: string, outReason?: RotationOutReason) {
     const currentTotalSec = elapsedGameSec(state);
     const currentMinute = scheduleMinute(state);   // [2026-10-26] 연장 = 43+k
 
+    // 1. 승계 로직 실행
     applyRotationSuccession(state, team, outPlayer, currentMinute);
 
+    // 2. 즉시 교체 대상 찾기
+    // 건강하고 파울 아웃되지 않은 선수 중, 셧다운되지 않은 선수 우선
     let available = team.bench.filter(p => p.health === 'Healthy' && !isOut(p) && !p.isShutdown);
+    // 비상시: 셧다운된 선수라도 데려옴
     if (available.length === 0) {
         available = team.bench.filter(p => p.health === 'Healthy' && !isOut(p));
     }
+    // 3차 비상: 건강한 선수가 없으면 부상 선수라도 투입
     if (available.length === 0) {
         available = team.bench.filter(p => !isOut(p));
     }
-
+    
     let inPlayer: LivePlayer | undefined;
-
+    
+    // A. 맵에서 대체자 찾기
     if (team.tactics.rotationMap) {
         for (const p of available) {
              if (team.tactics.rotationMap[p.playerId] && team.tactics.rotationMap[p.playerId][currentMinute]) {
@@ -349,11 +393,13 @@ export function forceSubstitution(state: GameState, team: TeamState, outPlayer: 
         }
     }
 
+    // B. 맵에 없다면 RES 로직 (Shutdown 고려)
     if (!inPlayer) {
         const excludeIds = new Set<string>([outPlayer.playerId, ...team.onCourt.map(p => p.playerId)]);
         // [2026-10-23] 임시 벤치(파울 트러블 등) 중인 선수는 먼저 빼고 찾고, 없을 때만 다시 넣어 찾는다(얇은 벤치면 뛰어야 함)
         const resting = team.bench.filter(p => p.benchReason).map(p => p.playerId);
         const excludeResting = new Set<string>([...excludeIds, ...resting]);
+        // 1차: 정상 선수 중 찾기 → 2차: 없으면 탈진 선수라도 찾기 (각각 임시 벤치 제외 → 포함 순)
         inPlayer = findResCandidate(team, outPlayer.position, excludeResting, false)
             || findResCandidate(team, outPlayer.position, excludeResting, true) || undefined;
         if (!inPlayer) {
@@ -362,6 +408,7 @@ export function forceSubstitution(state: GameState, team: TeamState, outPlayer: 
         }
     }
 
+    // C. 최후의 수단: 아무나 (OVR 순)
     if (!inPlayer && available.length > 0) {
         inPlayer = available.sort((a, b) => (a.benchReason ? 1 : 0) - (b.benchReason ? 1 : 0) || b.ovr - a.ovr)[0];
     }
@@ -379,6 +426,7 @@ export function forceSubstitution(state: GameState, team: TeamState, outPlayer: 
             team.onCourt.push(inPlayer);
             assignCourtSlots(team, slotsBefore);   // 1:1이면 나간 선수 슬롯 승계(slotAssignment.ts)
 
+            // 기록
             const histOut = state.rotationHistory[outPlayer.playerId];
             if (histOut && histOut.length > 0) {
                 histOut[histOut.length - 1].out = currentTotalSec;
@@ -398,6 +446,10 @@ export function forceSubstitution(state: GameState, team: TeamState, outPlayer: 
         }
     }
 }
+
+// ─────────────────────────────────────────────────────────────
+// 5. 임시 벤치 (파울 트러블 / 탈진) — 맵 보존 + 자동 복귀
+// ─────────────────────────────────────────────────────────────
 
 /**
  * [2026-10-23] 파울 트러블 임시 벤치: 빠진 선수의 [지금, 복귀 시각) 출전 시간을 뎁스차트 연쇄 승계로 메운다 — 부상 승계와 같은
@@ -490,7 +542,7 @@ function swapForTemporaryBench(
         filler.conditionAtSubIn = filler.currentCondition;
 
         // [2026-11-06] 탈진 교체는 사유 표기 없이 일반 교체와 같은 줄(사용자 결정) — 같은 데드볼의 다른 교체 줄과 한 줄로 합쳐진다(liveEngine.mergeSubChurnLogs).
-        //   이전: 끝에 " (탈진(Shutdown))". 파울 트러블은 사유 유지. (client 미러 참조)
+        //   이전: 끝에 " (탈진(Shutdown))". 파울 트러블은 사유 유지. (server 미러 참조)
         const reasonSuffix = reason === 'foul_trouble' ? ` (파울 트러블 (${outPlayer.pf}반칙))` : '';
         state.logs.push({
             quarter: state.quarter,
@@ -502,6 +554,11 @@ function swapForTemporaryBench(
     }
 }
 
+/**
+ * 임시 벤치: 원본 맵을 보존하면서 대체자에게 일시적으로 슬롯을 넘김.
+ * forceSubstitution과 달리 승계 로직(applyRotationSuccession)을 호출하지 않음.
+ * returnMinute 이후의 원본 맵 슬롯은 그대로 유지 → 자동 복귀.
+ */
 export function benchWithOverride(
     state: GameState, team: TeamState, outPlayer: LivePlayer,
     reason: 'foul_trouble' | 'shutdown',
@@ -515,6 +572,7 @@ export function benchWithOverride(
     const map = team.tactics.rotationMap;
     if (!map) return;
 
+    // 1. outPlayer 잔여 스케줄 스냅샷 (복원용)
     const originalSlots = Array(48).fill(false) as boolean[];
     if (map[outPlayer.playerId]) {
         for (let i = currentMinute; i < 48; i++) {
@@ -522,6 +580,7 @@ export function benchWithOverride(
         }
     }
 
+    // 2. 대체자 탐색
     const excludeIds = new Set<string>([outPlayer.playerId, ...team.onCourt.map(p => p.playerId)]);
     // [2026-10-22] 탈진 교체의 대체자는 지금 선수보다 체력이 SHUTDOWN_MIN_GAIN 이상 높은 선수만(substitutionSystem과 같은 조건)
     if (reason === 'shutdown') {
@@ -531,8 +590,9 @@ export function benchWithOverride(
     }
     let filler = findResCandidate(team, outPlayer.position, excludeIds, false);
     if (!filler) filler = findResCandidate(team, outPlayer.position, excludeIds, true);
-    if (!filler) return;
+    if (!filler) return; // 뎁스 소진 → 벤치 불가, 계속 기용
 
+    // 3. 맵 전이: outPlayer → filler (returnMinute까지만)
     const effectiveReturn = returnMinute ?? 48;
     if (!map[filler.playerId]) map[filler.playerId] = Array(48).fill(false);
     if (!map[outPlayer.playerId]) map[outPlayer.playerId] = Array(48).fill(false);
@@ -544,6 +604,7 @@ export function benchWithOverride(
         }
     }
 
+    // 4. returnMinute 이후: 원본 맵에서 복원 (★ 핵심 차이점)
     if (returnMinute !== null && returnMinute < 48) {
         const orig = state.originalRotationMap[outPlayer.playerId];
         if (orig) {
@@ -553,6 +614,7 @@ export function benchWithOverride(
         }
     }
 
+    // 5. 오버라이드 스택에 기록
     state.activeOverrides.push({
         outPlayerId: outPlayer.playerId,
         fillerPlayerId: filler.playerId,
@@ -563,6 +625,7 @@ export function benchWithOverride(
         active: true,
     });
 
+    // 6. 선수 메타데이터 설정
     outPlayer.benchReason = reason;
     outPlayer.benchedAtMinute = currentMinute;
     outPlayer.benchedAtQuarter = state.quarter;
@@ -571,6 +634,14 @@ export function benchWithOverride(
     swapForTemporaryBench(state, team, outPlayer, filler, reason);
 }
 
+// ─────────────────────────────────────────────────────────────
+// 6. 임시 벤치 선수 자동 복귀 체크 (매 포세션)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * checkAndApplyRotation 이전에 호출.
+ * 임시 벤치 선수의 복귀 조건 충족 시 맵 복원 → checkAndApplyRotation이 물리적 투입 처리.
+ */
 export function checkTemporaryReturns(
     state: GameState, team: TeamState, currentMinute: number
 ): void {
@@ -583,9 +654,11 @@ export function checkTemporaryReturns(
 
         const player = team.bench.find(p => p.playerId === override.outPlayerId);
         if (!player) {
-            // [Fix 2026-10-17] activeOverrides is shared by both teams — skip the other team's overrides.
+            // [Fix 2026-10-17] activeOverrides는 양 팀 공용 배열 — 상대 팀 선수의 override는 건드리지 않고 건너뜀.
+            // (기존엔 여기서 상대 팀 override까지 비활성화해 탈진/파울트러블 임시 벤치 선수가 영영 복귀 못 했음)
             const onCourtPlayer = team.onCourt.find(p => p.playerId === override.outPlayerId);
             if (!onCourtPlayer) continue;
+            // 이미 다른 경로(필러 등)로 코트 복귀 → override 종료 + 잔여 benchReason 정리
             override.active = false;
             onCourtPlayer.benchReason = null;
             onCourtPlayer.benchedAtMinute = undefined;
@@ -594,6 +667,7 @@ export function checkTemporaryReturns(
             continue;
         }
 
+        // 영구 퇴장 사유 발생 시 즉시 비활성화
         if (player.health === 'Injured' || isOut(player)) {
             override.active = false;
             player.benchReason = null;
@@ -625,8 +699,10 @@ export function checkTemporaryReturns(
             } else if (!player.isShutdown && player.currentCondition > returnThreshold) {
                 const orig = state.originalRotationMap[player.playerId];
                 if (orig && orig[currentMinute]) {
+                    // 원본 맵에서 지금 출전 예정 → 즉시 복귀
                     shouldReturn = true;
                 } else if (orig && orig.slice(currentMinute).some(Boolean)) {
+                    // 지금은 아니지만 이후 슬롯 있음 → 맵만 복원, 투입은 rotation 체크가 처리
                     restorePlayerMap(state, team, player, currentMinute);
                     restoreFillerMap(state, team, override, currentMinute);
                     override.active = false;
@@ -642,6 +718,7 @@ export function checkTemporaryReturns(
 
         if (!shouldReturn) continue;
 
+        // ★ 맵 복원
         restorePlayerMap(state, team, player, currentMinute);
         restoreFillerMap(state, team, override, currentMinute);
 
@@ -652,9 +729,13 @@ export function checkTemporaryReturns(
         player.scheduledReturnMinute = undefined;
 
         // [2026-11-05] "복귀 준비" 안내 줄 삭제(사용자 결정) — 실제 투입은 교체 줄로 보인다
+        // 실제 물리적 투입은 checkAndApplyRotation이 맵 기반으로 처리
     }
 }
 
+/**
+ * 원본 맵 복원 (임시 벤치 해제 시)
+ */
 function restorePlayerMap(
     state: GameState, team: TeamState, player: LivePlayer, currentMinute: number
 ): void {
@@ -667,6 +748,9 @@ function restorePlayerMap(
     }
 }
 
+/**
+ * Filler의 상속 슬롯 제거 — filler 원본 맵으로 복원
+ */
 function restoreFillerMap(
     state: GameState, team: TeamState, override: RotationOverride, currentMinute: number
 ): void {
@@ -681,6 +765,14 @@ function restoreFillerMap(
     }
 }
 
+// ─────────────────────────────────────────────────────────────
+// 7. Filler가 추가 퇴장하는 경우 (체인 전이)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * 영구 퇴장(부상/6파울)으로 forceSubstitution 호출 전에 실행.
+ * 퇴장하는 선수가 다른 선수의 filler였으면 체인을 관리.
+ */
 export function handleFillerExit(
     state: GameState, team: TeamState, exitedFiller: LivePlayer, currentMinute: number
 ): void {
@@ -697,6 +789,7 @@ export function handleFillerExit(
         p => p.playerId === override.outPlayerId
     );
 
+    // 원래 선수가 복귀 가능한지 체크
     if (originalPlayer && originalPlayer.health === 'Healthy' && !isOut(originalPlayer)) {
         if (override.reason === 'shutdown' && !originalPlayer.isShutdown && originalPlayer.currentCondition > 70) {
             restorePlayerMap(state, team, originalPlayer, currentMinute);
@@ -709,6 +802,7 @@ export function handleFillerExit(
         }
     }
 
+    // 원래 선수 복귀 불가 → 새 대체자 탐색
     const excludeIds = new Set<string>([
         exitedFiller.playerId,
         override.outPlayerId,
@@ -729,28 +823,40 @@ export function handleFillerExit(
         }
         override.fillerPlayerId = newFiller.playerId;
     } else {
+        // 뎁스 완전 소진 — fallback이 처리
         override.active = false;
     }
 }
 
+// ─────────────────────────────────────────────────────────────
+// 8. 가비지 타임 일괄 교체
+// ─────────────────────────────────────────────────────────────
+/**
+ * 코트 위 선수 전원을 벤치로 내리고, 벤치에서 OVR 낮은 순으로 5명을 투입.
+ * 로테이션맵을 무시하며, 복귀 없음 (영구 교체).
+ */
 export function executeGarbageSubstitution(
     state: GameState, team: TeamState, outPlayers: LivePlayer[]
 ): void {
     const currentTotalSec = elapsedGameSec(state);
     const currentMinute = scheduleMinute(state);   // [2026-10-26] 연장 = 43+k
 
+    // 벤치에서 투입 가능한 선수: 건강 + 파울아웃 아님
     const available = team.bench
         .filter(p => p.health === 'Healthy' && !isOut(p)
             && team.tactics.playerTactics?.[p.playerId]?.garbagePolicy !== 'bench')
-        .sort((a, b) => a.ovr - b.ovr);
+        .sort((a, b) => a.ovr - b.ovr); // OVR 낮은 순 (가비지 멤버 우선)
 
     const usedIds = new Set<string>();
+    const inPlayers: LivePlayer[] = [];
     const outNames: string[] = [];
     const inNames: string[] = [];
     const slotsBefore = snapshotSlots(team);
 
     for (const outP of outPlayers) {
+        // 1차: 같은 포지션 + OVR 낮은 순
         let inP = available.find(p => !usedIds.has(p.playerId) && p.position === outP.position);
+        // 2차: 포지션 무관
         if (!inP) inP = available.find(p => !usedIds.has(p.playerId));
         if (!inP) break;
 
@@ -758,6 +864,7 @@ export function executeGarbageSubstitution(
         const inIdx = team.bench.indexOf(inP);
         if (outIdx === -1 || inIdx === -1) continue;
 
+        // 교체 실행
         team.onCourt.splice(outIdx, 1);
         team.bench.push(outP);
         team.bench.splice(team.bench.indexOf(inP), 1);
@@ -776,6 +883,7 @@ export function executeGarbageSubstitution(
             }
         }
 
+        // 로테이션 기록
         const histOut = state.rotationHistory[outP.playerId];
         if (histOut && histOut.length > 0) {
             histOut[histOut.length - 1].out = currentTotalSec;
@@ -785,6 +893,7 @@ export function executeGarbageSubstitution(
         state.rotationHistory[inP.playerId].push({ in: currentTotalSec, out: currentTotalSec });
 
         usedIds.add(inP.playerId);
+        inPlayers.push(inP);
         outNames.push(outP.playerName);
         inNames.push(inP.playerName);
     }
@@ -860,7 +969,7 @@ function applyGarbageTime(state: GameState, team: TeamState, lead: number): void
     //   (사용자가 짠 마지막 줄이 곧 가비지 유닛). 뎁스 차트 어디에도 없는 선수는 고유 포지션 차트의 맨 아래로 본다.
     //   차트로 못 채운 슬롯은 이전 규칙(같은 고유 포지션 OVR 낮은 순), 그래도 모자라면 OVR 낮은 순. 차트가 없으면 이전과 같다.
     //   이전: 슬롯마다 고유 포지션이 같은 OVR 최하위 1명 — 같은 포지션 비주전이 3명 이상이면 최하위가 아닌 선수는
-    //   가비지 타임에도 0분(NBA-L S2 OKC: PG3 하퍼 대신 SG3로 둔 고유 PG 코스텔로가 PG 자리, SG 자리는 SG2 셔먼)
+    //   가비지 타임에도 0분(NBA-L S2 OKC: PG3 하퍼 대신 SG3로 둔 고유 PG 코스텔로가 PG 자리, SG 자리는 SG2 셔먼) (server 미러 참조)
     const unit: LivePlayer[] = [];
     const listed = new Set(Object.values(team.depthChart ?? {}).flat().filter((id): id is string => !!id));
     const depthRank = (p: LivePlayer, slot: string): number => {

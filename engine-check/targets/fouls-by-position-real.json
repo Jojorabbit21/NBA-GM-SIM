@@ -1,0 +1,6 @@
+{
+  "source": "pbpstats season totals as stored in github.com/gabriel1200/site_Data (pbp_totals.csv), positions from lebron_master.csv of the same repository. Regular season, fouls committed per 36 minutes, summed over players. Read 2026-12-02. Latest season in the file is 2023-24.",
+  "2021-22": { "PG": { "fouls": 2.59, "shooting": 1.10 }, "SG": { "fouls": 2.58, "shooting": 1.18 }, "SF": { "fouls": 2.78, "shooting": 1.33 }, "PF": { "fouls": 3.05, "shooting": 1.50 }, "C": { "fouls": 3.77, "shooting": 2.03 }, "teamFoulsPerGame": 19.5 },
+  "2022-23": { "PG": { "fouls": 2.56, "shooting": 1.22 }, "SG": { "fouls": 2.66, "shooting": 1.36 }, "SF": { "fouls": 2.85, "shooting": 1.49 }, "PF": { "fouls": 2.99, "shooting": 1.61 }, "C": { "fouls": 3.90, "shooting": 2.23 }, "teamFoulsPerGame": 19.8 },
+  "2023-24": { "PG": { "fouls": 2.42, "shooting": 1.16 }, "SG": { "fouls": 2.59, "shooting": 1.31 }, "SF": { "fouls": 2.73, "shooting": 1.42 }, "PF": { "fouls": 2.73, "shooting": 1.47 }, "C": { "fouls": 3.58, "shooting": 2.01 }, "teamFoulsPerGame": 18.6 }
+}

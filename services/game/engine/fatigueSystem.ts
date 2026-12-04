@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../utils/engineRng';
 import { LivePlayer } from './pbp/pbpTypes';
 import { TacticalSliders, Player, Team } from '../../../types';
 import { SIM_CONFIG } from '../config/constants';
@@ -93,7 +94,7 @@ export function calculateIncrementalFatigue(
         fatigueBonus += (10 - effectiveCondition) * 0.5;
     }
     const totalChance = (baseInjuryChance + fatigueBonus) * injuryFrequency;
-    const roll = Math.random() * 10000;
+    const roll = rnd() * 10000;
     if (roll < totalChance) {
         injuryOccurred = true;
     }
@@ -190,14 +191,14 @@ export function applyRestDayRecovery(
             }
 
             const totalChance = baseChance * injuryFrequency;
-            const roll = Math.random() * 10000;
+            const roll = rnd() * 10000;
             if (roll >= totalChance) continue;
 
             // 부상 등급(GRADE1~5) 결정 — injuryGrades.ts 공용 로직, 훈련 중이라 GRADE3+
             // 비중을 TRAINING_SEVERITY_MULTIPLIER(0.5배)만큼 낮춰서 뽑는다.
             const grade = pickInjuryGrade(durability, majorInjuryFrequency, TRAINING_SEVERITY_MULTIPLIER);
             const severity = grade.severity;
-            const type = grade.injuries[Math.floor(Math.random() * grade.injuries.length)];
+            const type = grade.injuries[Math.floor(rnd() * grade.injuries.length)];
             const duration = pickWeighted(grade.durations, durability);
 
             player.health = 'Injured';

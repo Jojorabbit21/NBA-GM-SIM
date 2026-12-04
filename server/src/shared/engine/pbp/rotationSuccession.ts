@@ -1,5 +1,6 @@
+// AUTO-GENERATED from services/game/engine/pbp/rotationSuccession.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 /**
- * rotationSuccession.ts — 나간 선수의 로테이션 출전 시간을 누가 이어받는가 (client 미러: services/game/engine/pbp/rotationSuccession.ts)
+ * rotationSuccession.ts — 나간 선수의 로테이션 출전 시간을 누가 이어받는가 (server 미러: server/src/shared/engine/pbp/rotationSuccession.ts)
  *
  * [2026-10-22] 이전에는 같은 일을 하는 코드가 두 곳에 서로 다르게 있었다.
  *   - 경기 전(initializer 3.5): 후임에게 시간을 덧붙이기만 함 → 백업이 48분 풀타임, 후임이 그 분에 이미 뛰면 겹쳐서 그 분에

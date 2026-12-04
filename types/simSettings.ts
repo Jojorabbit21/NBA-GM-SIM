@@ -55,6 +55,10 @@ export interface SimSettings {
     // docs/plan/overtime-system.md
     overtimeEnabled?: boolean;
 
+    // [2026-12-01] 엔진 난수 시드(선택) — 주면 같은 경기가 그대로 재현된다(engine-check 대조용). 운영 경로는 주지 않는다 = Math.random.
+    //   utils/engineRng.ts, docs/plan/engine-refactor-plan.md (R1). 배포 엔진 보관본은 이 값을 읽지 않는다.
+    rngSeed?: number;
+
     // [2026-11-08] 시대별 플레이타입 기본 비율(슬라이더 5일 때의 하프코트 플레이 호출 비율) — 세션(리그) 규칙.
     // 멀티는 rooms.sim_settings에 저장(세션 설정 엔진 탭·리그 생성), 미지정이면 엔진 폴백 '2020s'.
     // 싱글은 미지정 → '2020s'(시작 시즌 2025-26 기준). 값 표는 services/game/config/playTypeProfiles.ts.

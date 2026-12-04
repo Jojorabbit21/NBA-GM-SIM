@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../../utils/engineRng';
 import { GameState, PossessionResult, LivePlayer, TeamState } from './pbpTypes';
 import { PbpLog } from '../../../../types';
 import type { PlayerPlayTypeStatLine } from '../../../../types';
@@ -342,7 +343,7 @@ export function applyPossessionResult(state: GameState, result: PossessionResult
                 : result.transitionRole === 'runner' ? 0.95
                 : result.transitionRole === 'trailer' ? 0.97
                 : (playType ? (assistOdds[playType] ?? 0.60) : 0.60);
-            if (Math.random() < prob) { assister.ast += 1; ptAssistPts = points; recordAssistPair(state, offTeam.id, assister.playerId, actor.playerId, points); }   // [2026-11-21] ptAssistPts — 선수별 플레이타입 어시스트 득점(past) (server 미러)
+            if (rnd() < prob) { assister.ast += 1; ptAssistPts = points; recordAssistPair(state, offTeam.id, assister.playerId, actor.playerId, points); }   // [2026-11-21] ptAssistPts — 선수별 플레이타입 어시스트 득점(past) (server 미러)
         }
 
         // Update Team Score
@@ -377,7 +378,7 @@ export function applyPossessionResult(state: GameState, result: PossessionResult
             let ftReb: FtRebound | null = null;
             let ftLogText = `${actor.playerName}, 앤드원 자유투 `;
             actor.fta += 1;
-            if (Math.random() < (actor.attr.ft / 100)) {
+            if (rnd() < (actor.attr.ft / 100)) {
                 actor.pts += 1; actor.ftm += 1; offTeam.score += 1; ftMade = 1;
                 updatePlusMinus(offTeam, defTeam, 1);
                 ftLogText += '1/1 성공';
@@ -491,11 +492,11 @@ export function applyPossessionResult(state: GameState, result: PossessionResult
             actor.fta += numShots;
 
             // Shot 1
-            if (Math.random() < ftPct) { actor.ftm++; actor.pts++; offTeam.score++; ftMade++; }
+            if (rnd() < ftPct) { actor.ftm++; actor.pts++; offTeam.score++; ftMade++; }
 
             // Shot 2
             let lastShotMade = false;
-            if (Math.random() < ftPct) {
+            if (rnd() < ftPct) {
                 actor.ftm++; actor.pts++; offTeam.score++; ftMade++;
                 lastShotMade = true;
             }
@@ -537,7 +538,7 @@ export function applyPossessionResult(state: GameState, result: PossessionResult
 
         let lastShotMade = false;
         for (let i = 0; i < numShots; i++) {
-            const made = Math.random() < ftPct;
+            const made = rnd() < ftPct;
             if (made) { actor.ftm++; actor.pts++; offTeam.score++; ftMade++; }
             if (i === numShots - 1) lastShotMade = made;
         }
@@ -613,7 +614,7 @@ export function applyPossessionResult(state: GameState, result: PossessionResult
         const ftPct = ftShooter.attr.ft / 100;
         ftShooter.fta += 1;
         let ftMade = 0;
-        if (Math.random() < ftPct) {
+        if (rnd() < ftPct) {
             ftShooter.ftm += 1; ftShooter.pts += 1; ftTeam.score += 1; ftMade = 1;
             updatePlusMinus(ftTeam, foulerTeam, 1);
         }
@@ -658,8 +659,8 @@ export function applyPossessionResult(state: GameState, result: PossessionResult
         const ftPct = actor.attr.ft / 100;
         actor.fta += 2;
         let ftMade = 0;
-        if (Math.random() < ftPct) { actor.ftm++; actor.pts++; offTeam.score++; ftMade++; }
-        if (Math.random() < ftPct) { actor.ftm++; actor.pts++; offTeam.score++; ftMade++; }
+        if (rnd() < ftPct) { actor.ftm++; actor.pts++; offTeam.score++; ftMade++; }
+        if (rnd() < ftPct) { actor.ftm++; actor.pts++; offTeam.score++; ftMade++; }
         updatePlusMinus(offTeam, defTeam, ftMade);
         // [2026-10-08] 플래그런트는 파울당한 팀(offTeam)이 자유투 후 공격권 유지 — 로그에 명시
         addLog(state, offTeam.id, `${actor.playerName}, 플래그런트 자유투 ${ftMade}/2 성공. ${teamNameOf(offTeam)}의 공격권이 유지됩니다.`, 'freethrow', ftMade);

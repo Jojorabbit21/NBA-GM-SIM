@@ -1,10 +1,11 @@
+// AUTO-GENERATED from services/game/engine/pbp/matchupAssign.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 import { SIM_CONFIG } from '../../game/config/constants.ts';
 import type { LivePlayer, TeamState } from './pbpTypes.ts';
 import { calculateScoringGravity } from './usageSystem.ts';
 import { calculateMatchupGap, MATCHUP_GAP_SCALE, MATCHUP_GAP_HIT_WEIGHT, shotDefenseRating } from './flowEngine.ts';
 
 /**
- * [2026-11-11] 매치업 배정 (MATCHUP_ASSIGN) — client 미러: services/game/engine/pbp/matchupAssign.ts
+ * [2026-11-11] 매치업 배정 (MATCHUP_ASSIGN) — server 미러: server/src/shared/engine/pbp/matchupAssign.ts
  *
  * 대인 수비의 "누가 누구를 막나"를 공격권마다 매치업 표 하나로 만든다. possessionHandler의 7곳이 이 표를 읽는다:
  * 1차 수비수 / PnR 스크리너 수비수 / 스위치(스크리너의 수비수가 넘겨받음) / 스크린에 걸리는 핸들러 수비수(롤·팝) /
@@ -41,9 +42,12 @@ export function matchupFit(D: LivePlayer, X: LivePlayer): number {
     const inside = zp.itp + zp.ra;
     const total = zp.three + zp.mid + inside;
     if (!(total > 0)) return 0;
+    // [2026-12-02] 3점 오픈 단계(SIM_CONFIG.THREE_OPENNESS)가 켜져 있으면 3점의 속도 격차는 엔진과 같은 배율(GAP_MULT)로 본다 —
+    //   배정 기준이 실제 계산과 같아야 '가장 잘 막는 수비수'가 실제로 가장 잘 막는다. 수비 등급 항은 오픈 단계에서도 크기가 같다.
+    const o3 = SIM_CONFIG.THREE_OPENNESS;
     const term = (zone: 'Rim' | 'Mid' | '3PT', contest: number, coeff: number) =>
         shotDefenseRating(D, zone) * contest * coeff
-        - Math.max(-1, Math.min(1, calculateMatchupGap(X, D, zone) / MATCHUP_GAP_SCALE)) * MATCHUP_GAP_HIT_WEIGHT;
+        - Math.max(-1, Math.min(1, calculateMatchupGap(X, D, zone) / MATCHUP_GAP_SCALE)) * MATCHUP_GAP_HIT_WEIGHT * (zone === '3PT' && o3.ENABLED ? o3.GAP_MULT : 1);
     return (zp.three * term('3PT', C.Pullup, S.THREE_DEF_COEFF)
         + zp.mid * term('Mid', C.Pullup, S.MID_DEF_COEFF)
         + inside * term('Rim', C.Layup, S.INSIDE_DEF_COEFF)) / total;

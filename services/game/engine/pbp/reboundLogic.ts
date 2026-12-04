@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../../utils/engineRng';
 import { TeamState, LivePlayer } from './pbpTypes';
 import { SIM_CONFIG } from '../../config/constants';
 import { interpolateCurve } from './flowEngine';
@@ -96,7 +97,7 @@ function selectRebounder(team: TeamState, shooterId: string, isOffensive: boolea
 
     // Weighted random: 점수 비례 확률 선택 (winner-take-all 방지)
     const totalScore = candidates.reduce((sum, c) => sum + c.score, 0);
-    let r = Math.random() * totalScore;
+    let r = rnd() * totalScore;
     for (const c of candidates) {
         r -= c.score;
         if (r <= 0) return c.p;
@@ -109,15 +110,16 @@ function selectRebounder(team: TeamState, shooterId: string, isOffensive: boolea
  * 1단계: OFF vs DEF 확률 판정 (calculateOrbChance)
  * 2단계: 해당 팀 내 리바운더 선택 (selectRebounder)
  */
-export function resolveRebound(homeTeam: TeamState, awayTeam: TeamState, shooterId: string): { player: LivePlayer, type: 'off' | 'def' } {
+export function resolveRebound(homeTeam: TeamState, awayTeam: TeamState, shooterId: string, orbShift = 0): { player: LivePlayer, type: 'off' | 'def' } {
     // 슈터 팀 판별
     const isHomeShooter = homeTeam.onCourt.some(p => p.playerId === shooterId);
     const offTeam = isHomeShooter ? homeTeam : awayTeam;
     const defTeam = isHomeShooter ? awayTeam : homeTeam;
 
     // Step 1: OFF vs DEF 확률 판정
-    const orbChance = calculateOrbChance(offTeam, defTeam);
-    const isOffensiveRebound = Math.random() < orbChance;
+    // orbShift: 이번 공격권에만 붙는 가감(지역방어 숙련도의 리바운드 대가 — SIM_CONFIG.ZONE_DEFENSE.ORB_PER_LEVEL)
+    const orbChance = orbShift ? Math.max(SIM_CONFIG.REBOUND.MIN_ORB_RATE, Math.min(SIM_CONFIG.REBOUND.MAX_ORB_RATE, calculateOrbChance(offTeam, defTeam) + orbShift)) : calculateOrbChance(offTeam, defTeam);
+    const isOffensiveRebound = rnd() < orbChance;
 
     // Step 2: 팀 내 리바운더 선택
     const winningTeam = isOffensiveRebound ? offTeam : defTeam;
@@ -137,5 +139,5 @@ export function rollCloseOffRebound(rebounder: LivePlayer, missZone: 'Rim' | 'Pa
     const cfg = SIM_CONFIG.PUTBACK;
     const base = cfg.CLOSE_BASE[missZone ?? 'Mid'] ?? cfg.CLOSE_BASE.Mid;
     const p = Math.min(cfg.CLOSE_MAX, base * (cfg.CLOSE_POS_MULT[rebounder.position] ?? 1));
-    return Math.random() < p;
+    return rnd() < p;
 }

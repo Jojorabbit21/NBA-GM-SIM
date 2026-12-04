@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../utils/engineRng';
 import { Player } from '../../../types';
 
 // ==========================================================================================
@@ -38,7 +39,7 @@ export function calculateAceStopperImpact(
     // 5. "The Motor" - Hustle & Recovery Logic
     // If baseImpact is negative (Stopper is losing), Hustle gives a chance to recover (Chase-down, Poke-away)
     if (baseImpact < 0) {
-        const recoveryRoll = Math.random() * 100;
+        const recoveryRoll = rnd() * 100;
         // High hustle allows recovery even when physically outmatched
         if (recoveryRoll < stopper.hustle) {
             const recoveryBonus = (stopper.hustle - 50) * 0.3; 

@@ -1,4 +1,6 @@
+// AUTO-GENERATED from services/game/engine/pbp/handlers/courtPositions.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 
+import { rnd } from '../../../utils/engineRng.ts';
 import { PossessionResult, LivePlayer, CourtSnapshot, PlayerCourtPosition } from '../pbpTypes.ts';
 import { COURT_WIDTH, COURT_HEIGHT, HOOP_X_LEFT, HOOP_Y_CENTER } from '../../../utils/courtCoordinates.ts';
 import { PlayType } from '../../../types.ts';
@@ -182,8 +184,8 @@ const ZONE_23: ZoneSlot[] = [
 
 function addJitter(pos: Pos, maxFt: number = 1.5): Pos {
     return {
-        x: clamp(pos.x + (Math.random() - 0.5) * maxFt * 2, 1, COURT_WIDTH - 1),
-        y: clamp(pos.y + (Math.random() - 0.5) * maxFt * 2, 1, COURT_HEIGHT - 1),
+        x: clamp(pos.x + (rnd() - 0.5) * maxFt * 2, 1, COURT_WIDTH - 1),
+        y: clamp(pos.y + (rnd() - 0.5) * maxFt * 2, 1, COURT_HEIGHT - 1),
     };
 }
 

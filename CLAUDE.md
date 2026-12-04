@@ -27,6 +27,9 @@ NBA GM 시뮬레이션(React 18 + TypeScript + Tailwind + Vite / Supabase / Verc
 ## 🚨 개발 히스토리 노트
 **엔진/로직을 수정할 때는 `docs/history/dev-log.md`에 Before/After를 상세히 기록할 것** (형식은 그 파일 상단 템플릿). 최신 항목이 위로, client/server 미러 쌍은 둘 다 기록. UI 소소한 변경까지 전부 기록할 필요는 없음.
 
+## 🚨 경기 엔진 수정 — 클라이언트 쪽만 고치고, 미러 생성 → 대조
+서버 엔진(`server/src/shared/engine/**`, `shared/game/config/**`, `shared/utils/engineRng.ts`·`courtCoordinates.ts`·`hiddenTendencies.ts`)은 **생성물이라 직접 수정 금지**(파일 첫 줄 `AUTO-GENERATED`). 순서: `services/game/engine`·`services/game/config` 수정 → `node engine-check/mirror.mjs --write` → `npx tsx engine-check/src/cli.mts check --engine client --rng seed --name client`(서버는 `--engine server --name server`). 결과를 바꾸려는 변경이 아니면 86/86이어야 한다. 엔진의 무작위는 `rnd()`(`utils/engineRng.ts`)만 쓰고 `Math.random()` 직접 호출 금지. 슛 성공률에 더하거나 곱하는 값은 등록부(`services/game/engine/pbp/hitRateLedger.ts`)에 올리고 `term()`·`factor()`를 거칠 것(표 문서 `docs/engine/shot-modifiers.md`는 `node engine-check/modifiers.mjs`로 생성). 상세: `engine-check/README.md`, `docs/plan/engine-refactor-plan.md`
+
 ## 🚨 Fly 서버 배포 — `scripts/deploy-server.sh`로만
 프로젝트 폴더에서 `fly deploy`/`flyctl deploy` 직접 실행 금지(다른 세션의 커밋 안 된 코드까지 나간다). 순서: 내 변경만 커밋 → 푸시 → 스크립트. "커밋 = 배포돼도 되는 상태". 상세·롤백: `docs/infra/fly-deploy.md`
 

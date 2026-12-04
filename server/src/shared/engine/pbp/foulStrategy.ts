@@ -1,9 +1,11 @@
+// AUTO-GENERATED from services/game/engine/pbp/foulStrategy.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
+import { rnd } from '../../utils/engineRng.ts';
 import type { GameState, LivePlayer } from './pbpTypes.ts';
 import { SIM_CONFIG } from '../../game/config/constants.ts';
 import { REGULATION_PERIODS } from './periodRules.ts';
 
 /**
- * [2026-11-05] 파울 작전 (client 미러 참조, SIM_CONFIG.FOUL_STRATEGY, docs/history/dev-log.md 11-05).
+ * [2026-11-05] 파울 작전 (server 미러 참조, SIM_CONFIG.FOUL_STRATEGY, docs/history/dev-log.md 11-05).
  * 매 공격 시작 시 수비 팀 기준으로 판정 — 발동하면 liveEngine이 일반 공격 대신 고의 파울 결과를 만든다.
  *  - 'trailing'(파울 작전): 4Q·연장 60초 이하, 수비 팀 1~9점 뒤짐(쓰리 포제션 이내), 수비 팀 가비지 타임 아님
  *    (가비지 해제 후 주전이 돌아오면 가능), 샷클락 꺼짐(안 하면 상대가 드리블 아웃)이면 무조건, 켜져 있으면 3점 이상 뒤질 때만
@@ -38,7 +40,7 @@ export function decideFoulStrategy(state: GameState): FoulStrategyPlan | null {
 
     // 받는 선수 — 자유투 능력치 가중(공격 팀이 자유투 좋은 선수에게 공을 준다)
     const weights = off.onCourt.map(p => Math.pow(Math.max(1, p.attr.ft) / 100, C.RECEIVER_FT_EXP));
-    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+    let r = rnd() * weights.reduce((a, b) => a + b, 0);
     let target = off.onCourt[off.onCourt.length - 1];
     for (let i = 0; i < off.onCourt.length; i++) { r -= weights[i]; if (r <= 0) { target = off.onCourt[i]; break; } }
 
@@ -47,6 +49,6 @@ export function decideFoulStrategy(state: GameState): FoulStrategyPlan | null {
     const fouler = [...pool].sort((a, b) => a.pf - b.pf || a.ovr - b.ovr)[0];
 
     const [lo, hi] = C.TIME;
-    const time = Math.min(state.gameClock, lo + Math.floor(Math.random() * (hi - lo + 1)));
+    const time = Math.min(state.gameClock, lo + Math.floor(rnd() * (hi - lo + 1)));
     return { kind, fouler, target, time };
 }

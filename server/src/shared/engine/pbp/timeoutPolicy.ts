@@ -1,3 +1,4 @@
+// AUTO-GENERATED from services/game/engine/pbp/timeoutPolicy.ts — do not edit. Change the client file, then run: node engine-check/mirror.mjs --write
 import type { GameState, TeamState } from './pbpTypes.ts';
 import { elapsedGameSec, isOvertimePeriod, OT_TIMEOUTS } from './periodRules.ts';
 
@@ -25,7 +26,7 @@ export const TIMEOUT_RULES = {
     FINAL_SPEND_CLOCK: 60,      // 4쿼터 마지막 1분 — 남은 타임아웃 전부 소진
     FINAL_GAP_SEC: 20,
     RUN_DIFF: 8,                // 상대 런 판정(기존 checkAITimeout 기준 유지)
-    // [2026-11-05] 4Q·연장 막판 운영 (client 미러 참조) — decideLateGameTimeout·lateReserve·hasAdvancePurpose
+    // [2026-11-05] 4Q·연장 막판 운영 (server 미러 참조) — decideLateGameTimeout·lateReserve·hasAdvancePurpose
     LATE_CLOCK: 60,             // 막판 공격 타임아웃 판정 구간(남은 초 이하)
     LATE_CLOSE_MAX: 3,          // 0~3점 열세 = 한 포제션 → 타임아웃 써서 ATO·프런트코트 인바운드
     LATE_MAX_DEFICIT: 9,        // 4~9점 = 일반 공격엔 안 쓰고 파울 작전 자유투 뒤 전진용으로 보존
@@ -48,7 +49,7 @@ const sideOf = (state: GameState, team: TeamState): Side => (team.id === state.h
 const elapsedSec = (state: GameState): number => elapsedGameSec(state);
 
 /**
- * [2026-11-04] 타임아웃 요청 가능 여부 — NBA Rule 5 VI.4: "공이 데드볼이거나 요청한 팀 선수가 공을 잡고 있을 때만" (client 미러 참조).
+ * [2026-11-04] 타임아웃 요청 가능 여부 — NBA Rule 5 VI.4: "공이 데드볼이거나 요청한 팀 선수가 공을 잡고 있을 때만" (server 미러 참조).
  * 직전 포세션이 라이브볼(리바운드·스틸)로 끝났으면 지금 공을 가진 팀(state.possession)만 부를 수 있다.
  * 유저 타임아웃(useLiveGame)과 AI 판정(decideTimeout) 공용.
  */
@@ -151,13 +152,13 @@ function wantsStrategic(state: GameState, team: TeamState): boolean {
  * runVictimId: 상대 런을 맞고 있는 팀 ID(없으면 null) — 기존 checkAITimeout 의 런 판정 결과.
  * 우선순위: 4Q 전략 → 초과분 소진 → 런 대응 → 마지막 1분 소진 → 의무 타임아웃.
  */
-/** [2026-11-05] 공을 가진 팀이 백코트에서 새 공격을 시작하는지(타임아웃 = 마지막 2분 프런트코트 전진 대상) (client 미러 참조) */
+/** [2026-11-05] 공을 가진 팀이 백코트에서 새 공격을 시작하는지(타임아웃 = 마지막 2분 프런트코트 전진 대상) (server 미러 참조) */
 function inBackcourtWithBall(state: GameState, team: TeamState): boolean {
     if (state.possession !== sideOf(state, team)) return false;
     return !(state.inbound?.spot === 'frontcourt' || state.lastEntryWasOffReb === true || state.lastEntryWasFlagrant === true);
 }
 
-/** [2026-11-05] 1분 전 보존 — 4Q·연장 60초 전, 접전이면 마지막 1분용 예비량 (client 미러 참조) */
+/** [2026-11-05] 1분 전 보존 — 4Q·연장 60초 전, 접전이면 마지막 1분용 예비량 (server 미러 참조) */
 function lateReserve(state: GameState, team: TeamState): number {
     const R = TIMEOUT_RULES;
     if (state.quarter < 4 || state.gameClock <= R.LATE_CLOCK) return 0;
@@ -169,7 +170,7 @@ function lateReserve(state: GameState, team: TeamState): number {
     return theirs >= mine ? R.RESERVE_TRAILING : R.RESERVE_LEADING;
 }
 
-/** [2026-11-05] 4Q·연장 60초 이하 지거나 동점인 팀 — 타임아웃은 막판 공격·파울 작전 전용 규칙만 판단(전략·런·소진 규칙 제외) (client 미러 참조) */
+/** [2026-11-05] 4Q·연장 60초 이하 지거나 동점인 팀 — 타임아웃은 막판 공격·파울 작전 전용 규칙만 판단(전략·런·소진 규칙 제외) (server 미러 참조) */
 function lateGameOwned(state: GameState, team: TeamState): boolean {
     if (state.quarter < 4 || state.gameClock > TIMEOUT_RULES.LATE_CLOCK) return false;
     const side = sideOf(state, team);
@@ -177,7 +178,7 @@ function lateGameOwned(state: GameState, team: TeamState): boolean {
 }
 
 /**
- * [2026-11-05] 막판 공격 타임아웃 (client 미러 참조, 사용자 결정) — 4Q·연장 60초 이하, 지거나 동점인 팀이 백코트에서 공을 잡았을 때:
+ * [2026-11-05] 막판 공격 타임아웃 (server 미러 참조, 사용자 결정) — 4Q·연장 60초 이하, 지거나 동점인 팀이 백코트에서 공을 잡았을 때:
  *  - 0~3점(한 포제션): 샷클락 꺼짐(마지막 공격)이면 무조건, 그 전이면 타임아웃 2개 이상일 때만(마지막 공격용 1개 보존)
  *    → 작전 타임(ATO) 후 마지막 2분 프런트코트 전진(applyTimeout). ATO 자체 보너스는 없음(사용자 결정).
  *  - 4~9점: 일반 공격엔 안 씀 — 빠르게 슛 → 파울 작전 → 자유투 뒤 전진(decideFoulGameTimeout)용으로 보존.
@@ -198,7 +199,7 @@ function decideLateGameTimeout(state: GameState): TimeoutDecision | null {
 }
 
 /**
- * [2026-11-05] 파울 작전 자유투 뒤 즉시 타임아웃 (client 미러 참조) — 고의 파울 자유투가 끝나 지는 팀이 공을 받으면(liveEngine이
+ * [2026-11-05] 파울 작전 자유투 뒤 즉시 타임아웃 (server 미러 참조) — 고의 파울 자유투가 끝나 지는 팀이 공을 받으면(liveEngine이
  * state.foulGameTimeoutTeamId로 지정) 타임아웃이 남아 있는 한 바로 부른다. 마지막 2분 프런트코트 전진(applyTimeout)과 이어져
  * 상대 진영에서 빠른 슛을 노린다. 유저 팀도 자동(사용자 결정)이라 isAutoTeam·간격 제한을 보지 않는다.
  */
@@ -236,7 +237,7 @@ export function decideTimeout(state: GameState, runVictimId: string | null): Tim
     }
     if (state.quarter === 4 && state.gameClock <= R.FINAL_SPEND_CLOCK) {
         for (const t of callable) {
-            // [2026-11-05] 의미 있는 상황만 — 공을 가진 팀이 백코트에서 시작해 프런트코트로 전진할 수 있을 때. 이전엔 자기 팀 득점 직후·자유투 후 등 아무 데드볼에나 소진(client 미러 참조)
+            // [2026-11-05] 의미 있는 상황만 — 공을 가진 팀이 백코트에서 시작해 프런트코트로 전진할 수 있을 때. 이전엔 자기 팀 득점 직후·자유투 후 등 아무 데드볼에나 소진(server 미러 참조)
             if (gapOk(state, t, R.FINAL_GAP_SEC, R.FINAL_GAP_SEC) && inBackcourtWithBall(state, t)) return { teamId: t.id, mandatory: false };
         }
     }
@@ -246,7 +247,7 @@ export function decideTimeout(state: GameState, runVictimId: string | null): Tim
     const due = (p.slots === 0 && state.gameClock <= R.MANDATORY_FIRST_CLOCK)
         || (p.slots === 1 && state.gameClock <= R.MANDATORY_SECOND_CLOCK);
     if (!due) return null;
-    // [2026-11-04] 의무 타임아웃은 기록원이 "첫 데드볼"에 선언(NBA Rule 5 VI.3) — 라이브볼이면 다음 데드볼까지 보류 (client 미러 참조)
+    // [2026-11-04] 의무 타임아웃은 기록원이 "첫 데드볼"에 선언(NBA Rule 5 VI.3) — 라이브볼이면 다음 데드볼까지 보류 (server 미러 참조)
     if (state.lastPossessionLiveBall) return null;
     const preferred = p.slots === 0 ? state.home : (p.firstTeamId === state.home.id ? state.away : state.home);
     const fallback = preferred === state.home ? state.away : state.home;
@@ -278,7 +279,7 @@ function decideOvertimeTimeout(state: GameState, runVictimId: string | null): Ti
     }
     if (state.gameClock <= R.FINAL_SPEND_CLOCK) {
         for (const t of callable) {
-            // [2026-11-05] 의미 있는 상황만 — 공을 가진 팀이 백코트에서 시작해 프런트코트로 전진할 수 있을 때. 이전엔 자기 팀 득점 직후·자유투 후 등 아무 데드볼에나 소진(client 미러 참조)
+            // [2026-11-05] 의미 있는 상황만 — 공을 가진 팀이 백코트에서 시작해 프런트코트로 전진할 수 있을 때. 이전엔 자기 팀 득점 직후·자유투 후 등 아무 데드볼에나 소진(server 미러 참조)
             if (gapOk(state, t, R.FINAL_GAP_SEC, R.FINAL_GAP_SEC) && inBackcourtWithBall(state, t)) return { teamId: t.id, mandatory: false };
         }
     }

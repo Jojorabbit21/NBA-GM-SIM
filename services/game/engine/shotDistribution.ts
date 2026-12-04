@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../utils/engineRng';
 import { Player, HiddenTendencies, PlayerTendencies, TacticalSliders } from '../../../types';
 import { generateHiddenTendencies } from '../../../utils/hiddenTendencies';
 import { ArchetypeRatings } from './pbp/archetypeSystem';
@@ -132,9 +133,17 @@ function calculateWeightsFromArchetype(player: Player, tendency: HiddenTendencie
             passVision: player.passVision, passIq: player.passIq, shotIq: player.shotIq, offConsist: player.offConsist,
             drFoul: player.drawFoul, def: player.def, intDef: player.intDef, perDef: player.perDef,
             blk: player.blk, stl: player.steal, helpDefIq: player.helpDefIq, defConsist: player.defConsist,
-            passPerc: player.passPerc, reb: player.reb, postPlay: player.postPlay
+            passPerc: player.passPerc, reb: player.reb, postPlay: player.postPlay,
+            // Required fields for LivePlayer['attr'] — [2026-12-01] taken from the server mirror when the mirror became generated
+            //   from this file (engine-check/mirror.mjs). Without them this fallback computed archetypes from undefined values.
+            threeCorner: player.threeCorner, three45: player.three45, threeTop: player.threeTop,
+            layup: player.layup ?? player.ins, dunk: player.dunk ?? player.ins, closeShot: player.closeShot ?? player.ins,
+            spdBall: player.spdBall ?? player.speed,
+            offBallMovement: player.offBallMovement ?? 70,
+            offReb: player.offReb ?? player.reb, defReb: player.defReb ?? player.reb,
+            boxOut: player.boxOut ?? 70, intangibles: player.intangibles ?? 70,
         };
-        archs = calculatePlayerArchetypes(mockAttr, player.condition || 100);
+        archs = calculatePlayerArchetypes(mockAttr as any, player.condition || 100);
     }
 
     // Base Weights
@@ -228,7 +237,7 @@ const LATERAL_BIAS_MULT: Record<number, { left: number; right: number }> = {
 
 export function resolveDynamicZone(player: any, broadZone: 'Rim' | 'Paint' | 'Mid' | '3PT'): string {
     const { left: leftMult, right: rightMult } = LATERAL_BIAS_MULT[player.lateralBias] ?? LATERAL_BIAS_MULT[2];
-    const rand = Math.random();
+    const rand = rnd();
 
     if (broadZone === 'Mid') {
         const l = 0.33 * leftMult, c = 0.34, r = 0.33 * rightMult;

@@ -1,4 +1,5 @@
 
+import { rnd } from '../../../../../utils/engineRng';
 import { PossessionResult, LivePlayer, CourtSnapshot, PlayerCourtPosition } from '../pbpTypes';
 import { COURT_WIDTH, COURT_HEIGHT, HOOP_X_LEFT, HOOP_Y_CENTER } from '../../../../../utils/courtCoordinates';
 import { PlayType } from '../../../../../types';
@@ -182,8 +183,8 @@ const ZONE_23: ZoneSlot[] = [
 
 function addJitter(pos: Pos, maxFt: number = 1.5): Pos {
     return {
-        x: clamp(pos.x + (Math.random() - 0.5) * maxFt * 2, 1, COURT_WIDTH - 1),
-        y: clamp(pos.y + (Math.random() - 0.5) * maxFt * 2, 1, COURT_HEIGHT - 1),
+        x: clamp(pos.x + (rnd() - 0.5) * maxFt * 2, 1, COURT_WIDTH - 1),
+        y: clamp(pos.y + (rnd() - 0.5) * maxFt * 2, 1, COURT_HEIGHT - 1),
     };
 }
 

@@ -14,6 +14,7 @@
  * majorInjuryFrequency는 GRADE 3 이상에만 곱해 "중대 부상 비중"만 조절하고, 발생 자체의
  * 빈도(injuryFrequency)와는 완전히 분리한다.
  */
+import { rnd } from '../../../utils/engineRng';
 export const GRADE_BASE_WEIGHT = [55, 27, 12, 4.5, 1.5];
 export const GRADE_REF_DUR = 70;
 export const GRADE_K_DUR = 0.03;
@@ -95,7 +96,7 @@ export function pickWeighted<T>(options: T[], dur: number): T {
         return Math.max(0.1, 1 + bias * (normalized * 2 - 1));
     });
     const total = weights.reduce((a, b) => a + b, 0);
-    let roll = Math.random() * total;
+    let roll = rnd() * total;
     for (let i = 0; i < n; i++) {
         roll -= weights[i];
         if (roll <= 0) return options[i];
@@ -122,7 +123,7 @@ export function pickInjuryGrade(
         return Math.max(0, w);
     });
     const total = weights.reduce((a, b) => a + b, 0);
-    let roll = Math.random() * total;
+    let roll = rnd() * total;
     for (let i = 0; i < weights.length; i++) {
         roll -= weights[i];
         if (roll <= 0) return GRADE_CONFIG[i];
