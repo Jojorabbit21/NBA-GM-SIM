@@ -64,23 +64,31 @@ export interface SimSettings {
     // 싱글은 미지정 → '2020s'(시작 시즌 2025-26 기준). 값 표는 services/game/config/playTypeProfiles.ts.
     playTypeEra?: PlayTypeEra;
 
-    // [2026-11-17] 방 단위 엔진 프로필 — 이 방의 경기를 어느 엔진으로 돌릴지(세션 설정 엔진 탭, 전역 어드민만 변경).
-    // 미지정 = 'stable'(배포 엔진 보관본, server/src/engineSnapshots) → 기존 방은 값이 없어도 지금 엔진 그대로.
-    // 'next' = 개발 중인 엔진(server/src/shared/engine). 서버가 경기 직전에 읽는다(server/src/engineProfile.ts).
+    // [2026-11-17] 방 단위 엔진 프로필(세션 설정 엔진 탭, 전역 어드민만 변경). 서버가 경기 직전에 읽는다(server/src/engineProfile.ts).
+    // [2026-12-05] 기본 엔진을 지금 엔진(server/src/shared/engine)으로 전환 — 저장 값의 뜻은 이제 세션 종류다:
+    //   'next' = 테스트 세션(포인트·도전 과제·통산 기록 제외, isTestSession), 그 밖(미지정·'stable') = 일반 세션. 둘 다 지금 엔진으로 돈다.
+    //   배포 엔진 보관본(server/src/engineSnapshots/v253)은 DEFAULT_ENGINE_PROFILE을 'stable'로 되돌릴 때만 쓰인다(비상 복귀용으로 남겨 둠).
     engineProfile?: EngineProfile;
 }
 
 /** 시대별 플레이타입 프리셋 키 — '1990s' = 클래식(1990년대 이전 포함). */
 export type PlayTypeEra = '2020s' | '2010s' | '2000s' | '1990s';
 
-/** 엔진 프로필 키 — 'stable' = 배포 엔진 보관본(기본), 'next' = 개발 중인 엔진(테스트 세션용). */
+/** 엔진 프로필 키 — 엔진으로서는 'stable' = 배포 엔진 보관본(v253), 'next' = 지금 엔진. 저장 값으로서는 'next' = 테스트 세션, 그 밖 = 일반 세션. */
 export type EngineProfile = 'stable' | 'next';
 export const ENGINE_PROFILES: EngineProfile[] = ['stable', 'next'];
-export const DEFAULT_ENGINE_PROFILE: EngineProfile = 'stable';
+/** 값을 명시하지 않은 방(= 일반 세션)이 도는 엔진. [2026-12-05] 'stable' → 'next' — 추후 과제 3번(새 엔진을 정규 엔진으로), S3 첫 경기 전.
+ *  'stable'로 되돌리면 테스트 세션이 아닌 방 전부가 보관본 엔진으로 돌아간다(비상 복귀). 클라이언트·서버 두 파일을 같이 바꿀 것. */
+export const DEFAULT_ENGINE_PROFILE: EngineProfile = 'next';
 export const ENGINE_PROFILE_LABELS: Record<EngineProfile, string> = { stable: '기본', next: '테스트' };
-/** sim_settings.engineProfile 해석 — 값이 없거나 모르는 값이면 기본(stable). */
+/** 이 방이 실제로 도는 엔진 — 'next'를 명시한 방은 지금 엔진, 그 밖(미지정·'stable')은 기본 엔진(DEFAULT_ENGINE_PROFILE). */
 export function resolveEngineProfile(v: unknown): EngineProfile {
     return v === 'next' ? 'next' : DEFAULT_ENGINE_PROFILE;
+}
+/** 방에 저장된 세션 종류 — 'next'를 명시한 방만 테스트, 그 밖은 기본(일반 세션). 세션 설정 화면은 이 값을 보여 주고 저장한다.
+ *  resolveEngineProfile(도는 엔진)을 화면 값으로 쓰면 기본 엔진이 next일 때 일반 세션이 '테스트'로 보이고, 저장하는 순간 테스트 세션이 된다. */
+export function storedEngineProfile(v: unknown): EngineProfile {
+    return v === 'next' ? 'next' : 'stable';
 }
 /** 테스트 세션 여부 — 엔진 프로필을 '테스트'(next)로 명시한 방. 포인트(BP)·도전 과제·통산 기록을 전부 남기지 않는다(사용자 결정 2026-11-17).
  *  해석값이 아니라 저장된 값을 본다 — 나중에 기본 프로필이 next 로 바뀌어도, 값을 명시하지 않은 일반 방은 테스트 세션이 아니다. */

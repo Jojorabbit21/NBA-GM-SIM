@@ -26,7 +26,7 @@ import {
     buildFixedDeclineCurve, buildPersonalDraftFormat, computeRosterSize,
     PICK_TIMER_SEC_DEFAULT, PERSONAL_DRAFT_OVR_MAX, type PersonalDraftRoundInput, type PersonalDraftFormat, type PositionTargets,
 } from '../../services/multi/personalDraftFormat';
-import { NORMALIZATION_LEVELS, DEFAULT_NORMALIZATION_LEVEL, type PlayTypeEra } from '../../types/simSettings';
+import { type PlayTypeEra } from '../../types/simSettings';
 import { PLAY_TYPE_ERAS, PLAY_TYPE_ERA_LABELS, DEFAULT_PLAY_TYPE_ERA, resolvePlayTypeEra } from '../../services/game/config/playTypeProfiles';
 import { TEAM_DATA } from '../../data/teamData';
 import { getDefaultTradeDeadline, getTradeDeadlineBounds, clampTradeDeadline } from '../../utils/tradeDeadline';
@@ -265,7 +265,6 @@ const CreateLeagueModal: React.FC<CreateLeagueModalProps> = ({ userId, isAdmin, 
     const [draftDeadlineAt,      setDraftDeadlineAt]      = useState('');
 
     // ── 엔진 설정 ──────────────────────────────────────────────────────────────
-    const [normalizationLevel, setNormalizationLevel] = useState(DEFAULT_NORMALIZATION_LEVEL);
     // [2026-11-08] 시대별 플레이타입 기본 비율 — 세션 설정 엔진 탭에서도 변경 가능
     const [playTypeEra, setPlayTypeEra] = useState<PlayTypeEra>(DEFAULT_PLAY_TYPE_ERA);
 
@@ -532,10 +531,7 @@ const CreateLeagueModal: React.FC<CreateLeagueModalProps> = ({ userId, isAdmin, 
                 maxPlayers: maxTeams,
                 season: `${virtualSeasonYear}-${String(virtualSeasonYear + 1).slice(-2)}`,
                 simSettings: {
-                    normalization: {
-                        enabled: NORMALIZATION_LEVELS[normalizationLevel].enabled,
-                        k:       NORMALIZATION_LEVELS[normalizationLevel].k,
-                    },
+                    // [2026-12-05] 정규화 강도 칸 제거 — 기본 엔진(지금 엔진)에는 리그 상대 정규화가 없다(추후 과제 3번)
                     playTypeEra,
                     // 개인 팩 드래프트 토너먼트는 부상 비활성(설계 결정) — 세션 설정 엔진 탭에서도 잠긴다.
                     ...(isPersonalDraft ? { injuriesEnabled: false } : {}),
@@ -1271,23 +1267,6 @@ const CreateLeagueModal: React.FC<CreateLeagueModalProps> = ({ userId, isAdmin, 
                                     <option key={era} value={era}>{PLAY_TYPE_ERA_LABELS[era]}</option>
                                 ))}
                             </select>
-                        </div>
-                        <div>
-                            <div className="flex items-center justify-between px-1">
-                                <span className="text-xs font-bold text-slate-300">리그 상대 정규화 강도</span>
-                                <input
-                                    type="number"
-                                    min={0}
-                                    max={5}
-                                    step={1}
-                                    value={normalizationLevel}
-                                    onChange={e => setNormalizationLevel(Math.min(5, Math.max(0, Math.round(Number(e.target.value) || 0))))}
-                                    className="w-16 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-sm text-white text-center focus:outline-none focus:border-indigo-500"
-                                />
-                            </div>
-                            <p className="text-[11px] text-slate-600 ko-normal mt-1 px-1">
-                                0이면 정규화가 완전히 꺼집니다. 올타임 등 고OVR 드래프트 풀에서 득점이 비현실적으로 치솟는 걸 억제하는 기능이며, 1~5로 갈수록 표준 수준으로 강하게 압축됩니다. 생성 후에도 세션 설정에서 변경할 수 있습니다.
-                            </p>
                         </div>
                     </div>
                 </div>

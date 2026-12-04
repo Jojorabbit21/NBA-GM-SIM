@@ -19,7 +19,7 @@ import { DraftSalaryScaleSettings } from '../../../components/multi/DraftSalaryS
 import {
     type ContractMode, type DraftSalaryScale, normalizeDraftSalaryScale, validateDraftSalaryScale,
 } from '../../../services/contracts/draftSalaryScale';
-import { DEFAULT_SIM_SETTINGS, NORMALIZATION_LEVELS, DEFAULT_NORMALIZATION_LEVEL, MULTI_FATIGUE_DEFAULTS, MULTI_FATIGUE_RANGES, resolveMultiFatigueSettings, ENGINE_PROFILES, ENGINE_PROFILE_LABELS, DEFAULT_ENGINE_PROFILE, resolveEngineProfile, type PlayTypeEra, type EngineProfile } from '../../../types/simSettings';
+import { DEFAULT_SIM_SETTINGS, NORMALIZATION_LEVELS, DEFAULT_NORMALIZATION_LEVEL, MULTI_FATIGUE_DEFAULTS, MULTI_FATIGUE_RANGES, resolveMultiFatigueSettings, ENGINE_PROFILES, ENGINE_PROFILE_LABELS, storedEngineProfile, resolveEngineProfile, type PlayTypeEra, type EngineProfile } from '../../../types/simSettings';
 import { PLAY_TYPE_ERAS, PLAY_TYPE_ERA_LABELS, DEFAULT_PLAY_TYPE_ERA, resolvePlayTypeEra } from '../../../services/game/config/playTypeProfiles';
 
 // 체력 회복 설정은 "남는 부족분 비율(keep)"로 저장하지만 화면에는 "회복률(%) = (1 − keep) × 100"으로 보여준다.
@@ -211,8 +211,12 @@ const LeagueSettingsView: React.FC = () => {
     const [normalizationLevel, setNormalizationLevel] = useState(DEFAULT_NORMALIZATION_LEVEL);
     // [2026-11-08] 시대별 플레이타입 기본 비율(sim_settings.playTypeEra, 미지정 = 2020s)
     const [playTypeEra, setPlayTypeEra] = useState<PlayTypeEra>(DEFAULT_PLAY_TYPE_ERA);
-    // [2026-11-17] 방 단위 엔진 프로필(sim_settings.engineProfile, 미지정 = stable = 배포 엔진 보관본) — 전역 어드민만 변경
-    const [engineProfile, setEngineProfile] = useState<EngineProfile>(DEFAULT_ENGINE_PROFILE);
+    // [2026-11-17] 방 단위 엔진 프로필(sim_settings.engineProfile) — 전역 어드민만 변경.
+    // [2026-12-05] 이 화면의 값은 '저장된 세션 종류'다(기본 = 일반 세션, 테스트 = 포인트·통산 제외). 도는 엔진(resolveEngineProfile)을 화면 값으로 쓰면
+    //   기본 엔진이 next인 지금 일반 세션이 '테스트'로 보이고, 저장하는 순간 테스트 세션으로 바뀐다 — storedEngineProfile을 쓸 것.
+    const [engineProfile, setEngineProfile] = useState<EngineProfile>('stable');
+    // 정규화 칸은 배포 엔진 보관본으로 도는 방에만 뜻이 있다(지금 엔진에는 정규화가 없다) — 기본 엔진이 next인 동안은 항상 false
+    const runsSnapshotEngine = resolveEngineProfile(engineProfile) === 'stable';
     // 체력 회복/백투백 (docs/plan/multiplayer-fatigue.md 3-6) — 회복률은 % 정수로 편집
     const [overnightRecoveryPct, setOvernightRecoveryPct] = useState(keepToRecoveryPct(MULTI_FATIGUE_DEFAULTS.fatigueOvernightKeep));
     const [restDayRecoveryPct,   setRestDayRecoveryPct]   = useState(keepToRecoveryPct(MULTI_FATIGUE_DEFAULTS.fatigueRestDayKeep));
@@ -381,7 +385,7 @@ const LeagueSettingsView: React.FC = () => {
         setGarbageTimeEnabled(room?.sim_settings?.garbageTimeEnabled ?? DEFAULT_SIM_SETTINGS.garbageTimeEnabled);
         setNormalizationLevel(normalizationOverrideToLevel(room?.sim_settings?.normalization));
         setPlayTypeEra(resolvePlayTypeEra(room?.sim_settings?.playTypeEra));
-        setEngineProfile(resolveEngineProfile(room?.sim_settings?.engineProfile));
+        setEngineProfile(storedEngineProfile(room?.sim_settings?.engineProfile));
         const fatigueSettings = resolveMultiFatigueSettings(room?.sim_settings);
         setOvernightRecoveryPct(keepToRecoveryPct(fatigueSettings.fatigueOvernightKeep));
         setRestDayRecoveryPct(keepToRecoveryPct(fatigueSettings.fatigueRestDayKeep));
@@ -549,8 +553,8 @@ const LeagueSettingsView: React.FC = () => {
                 playTypeEra,
                 // 전역 어드민이 아니면 방에 저장된 값을 그대로 둔다(위 스프레드)
                 ...(isGlobalAdmin ? { engineProfile } : {}),
-                // [2026-11-17] 정규화는 배포 엔진 보관본(기본 프로필)에만 있다 — 테스트 프로필 방은 저장된 값을 건드리지 않는다
-                normalization: engineProfile === 'stable' ? {
+                // [2026-11-17] 정규화는 배포 엔진 보관본에만 있다 — 지금 엔진으로 도는 방은 저장된 값을 건드리지 않는다
+                normalization: runsSnapshotEngine ? {
                     ...(room?.sim_settings?.normalization ?? {}),
                     enabled: NORMALIZATION_LEVELS[normalizationLevel].enabled,
                     k: NORMALIZATION_LEVELS[normalizationLevel].k,
@@ -968,9 +972,9 @@ const LeagueSettingsView: React.FC = () => {
         suspensionFrequency !== (room?.sim_settings?.suspensionFrequency ?? DEFAULT_SIM_SETTINGS.suspensionFrequency) ||
         garbageTimeEnabled !== (room?.sim_settings?.garbageTimeEnabled ?? DEFAULT_SIM_SETTINGS.garbageTimeEnabled) ||
         overtimeEnabled !== ((league as any)?.overtime_enabled ?? false) ||
-        (engineProfile === 'stable' && normalizationLevel !== normalizationOverrideToLevel(room?.sim_settings?.normalization)) ||
+        (runsSnapshotEngine && normalizationLevel !== normalizationOverrideToLevel(room?.sim_settings?.normalization)) ||
         playTypeEra !== resolvePlayTypeEra(room?.sim_settings?.playTypeEra) ||
-        (!!isGlobalAdmin && engineProfile !== resolveEngineProfile(room?.sim_settings?.engineProfile)) ||
+        (!!isGlobalAdmin && engineProfile !== storedEngineProfile(room?.sim_settings?.engineProfile)) ||
         overnightRecoveryPct !== keepToRecoveryPct(resolveMultiFatigueSettings(room?.sim_settings).fatigueOvernightKeep) ||
         restDayRecoveryPct !== keepToRecoveryPct(resolveMultiFatigueSettings(room?.sim_settings).fatigueRestDayKeep) ||
         b2bMultiplier !== resolveMultiFatigueSettings(room?.sim_settings).fatigueB2BMultiplier ||
@@ -1599,7 +1603,7 @@ const LeagueSettingsView: React.FC = () => {
                         <span className="text-xs font-bold text-slate-300">엔진 프로필</span>
                         <select
                             value={engineProfile}
-                            onChange={e => setEngineProfile(resolveEngineProfile(e.target.value))}
+                            onChange={e => setEngineProfile(storedEngineProfile(e.target.value))}
                             className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-indigo-500"
                         >
                             {ENGINE_PROFILES.map(p => (
@@ -1609,8 +1613,8 @@ const LeagueSettingsView: React.FC = () => {
                     </div>
                     )}
 
-                    {/* [2026-11-17] 정규화는 기본 프로필(배포 엔진 보관본) 방에만 있다 — 테스트 프로필이면 숨김 */}
-                    {engineProfile === 'stable' && (
+                    {/* [2026-11-17] 정규화는 배포 엔진 보관본으로 도는 방에만 있다 — 지금 엔진으로 도는 방이면 숨김 */}
+                    {runsSnapshotEngine && (
                     <div>
                         <div className="flex items-center justify-between px-1">
                             <span className="text-xs font-bold text-slate-300">리그 상대 정규화 강도</span>
