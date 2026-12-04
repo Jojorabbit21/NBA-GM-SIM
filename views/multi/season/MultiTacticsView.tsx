@@ -69,6 +69,8 @@ import { getTeamTheme } from '../../../utils/teamTheme';
 import { getReadableTextColor } from '../../../utils/colorContrast';
 import { computeMultiStandingsStats } from './multiSeasonUtils';
 import { PhoneTeamTactics } from '../../../components/dashboard/tactics/PhoneTeamTactics';
+import { PlayerInstructionsPanel } from '../../../components/dashboard/tactics/PlayerInstructionsPanel';
+import { resolveEngineProfile } from '../../../types/simSettings';
 import { TrainingSessionPanel, type TrainingOpponent } from '../../../components/multi/training/TrainingSessionPanel';
 import { TrainingLogPanel } from '../../../components/multi/training/TrainingLogPanel';
 import { startTrainingSession, type TrainingStartRequest } from '../../../services/multi/trainingService';
@@ -80,9 +82,10 @@ const PRESET_KINDS: TacticPresetKind[] = ['depth', 'team'];
 import type { Team, Game, Player, GameTactics, DepthChart } from '../../../types';
 import type { PlayerStats } from '../../../types/player';
 
-type MultiTacticsTab = 'depth' | 'team' | 'training' | 'trainingLog' | 'insights';
+type MultiTacticsTab = 'depth' | 'team' | 'instructions' | 'training' | 'trainingLog' | 'insights';
 // [2026-10-17] 'player' removed: per-player tactics disabled (deep link ?tab=player now falls back to 'depth').
-const MULTI_TACTICS_TABS: MultiTacticsTab[] = ['depth', 'team', 'training', 'trainingLog', 'insights'];
+// [2026-12-05] 'instructions' = per-player instructions (GameTactics.playerInstructions), shown only in rooms whose engine reads them.
+const MULTI_TACTICS_TABS: MultiTacticsTab[] = ['depth', 'team', 'instructions', 'training', 'trainingLog', 'insights'];
 
 // 팀 전술 탭의 슈팅 존 히트맵(TeamZoneChart)은 roster[].stats.zone_rim_m 등을 합산해서
 // 그리는데, 드래프트 직후 새로 매핑한 Player는 stats가 전부 0(defaultStats)이라 항상
@@ -273,7 +276,11 @@ const MultiTacticsView: React.FC = () => {
     // 특정 탭으로 바로 진입하는 딥링크도 가능하게 함.
     const [searchParams, setSearchParams] = useSearchParams();
     const tabParam = searchParams.get('tab') as MultiTacticsTab | null;
-    const activeTab: MultiTacticsTab = tabParam && MULTI_TACTICS_TABS.includes(tabParam) ? tabParam : 'depth';
+    // [2026-12-05] 선수 지침 탭은 지침을 읽는 엔진(프로필 next)으로 도는 방에서만 연다 — 보관본 엔진(stable) 방은 지침을 읽지 않으므로
+    // 탭을 숨기고 딥링크(?tab=instructions)도 뎁스 차트로 돌린다.
+    const instructionsEnabled = resolveEngineProfile(room?.sim_settings?.engineProfile) === 'next';
+    const activeTab: MultiTacticsTab = tabParam && MULTI_TACTICS_TABS.includes(tabParam) && (tabParam !== 'instructions' || instructionsEnabled)
+        ? tabParam : 'depth';
     const handleTabChange = useCallback((tab: MultiTacticsTab) => {
         setSearchParams(prev => {
             const next = new URLSearchParams(prev);
@@ -970,9 +977,11 @@ const MultiTacticsView: React.FC = () => {
         );
     }
 
+    // 데스크톱·폰 탭 바가 같이 쓴다
     const tacticsTabs = [
         { id: 'depth' as MultiTacticsTab,     label: '뎁스 차트 · 로테이션' },
         { id: 'team' as MultiTacticsTab,      label: '팀 전술' },
+        ...(instructionsEnabled ? [{ id: 'instructions' as MultiTacticsTab, label: '선수 지침' }] : []),
         { id: 'training' as MultiTacticsTab,  label: '트레이닝 세션' },
         { id: 'trainingLog' as MultiTacticsTab, label: '트레이닝 기록' },
         { id: 'insights' as MultiTacticsTab,  label: '인사이트' },
@@ -1085,6 +1094,15 @@ const MultiTacticsView: React.FC = () => {
                             </FooterFlow>
                         </div>
                     </div>
+    );
+    // 선수 지침 패널 — 데스크톱/폰 셸이 같은 컴포넌트를 쓴다(안에서 폰 밀도로 바꿈). 저장은 다른 탭과 같은 저장 버튼.
+    const instructionsPanel = (
+        <PlayerInstructionsPanel
+            tactics={userTactics!}
+            depthChart={depthChart}
+            roster={team.roster}
+            onUpdateTactics={setUserTactics}
+        />
     );
     const trainingPanel = leagueTeamsLoading || !myTeamId ? (
         <Spinner variant="section" />
@@ -1244,6 +1262,7 @@ const MultiTacticsView: React.FC = () => {
                             playTypeEra={room?.sim_settings?.playTypeEra}
                         />
                     )}
+                    {activeTab === 'instructions' && instructionsPanel}
                     {activeTab === 'training' && trainingPanel}
                     {activeTab === 'trainingLog' && trainingLogPanel}
                     {activeTab === 'insights' && (
@@ -1305,14 +1324,7 @@ const MultiTacticsView: React.FC = () => {
     return (
         <div className="h-full flex flex-col overflow-hidden animate-in fade-in duration-300">
             <TabBar
-                tabs={[
-                    { id: 'depth' as MultiTacticsTab,     label: '뎁스 차트 · 로테이션' },
-                    { id: 'team' as MultiTacticsTab,      label: '팀 전술' },
-                    { id: 'training' as MultiTacticsTab,  label: '트레이닝 세션' },
-                    { id: 'trainingLog' as MultiTacticsTab, label: '트레이닝 기록' },
-                    { id: 'insights' as MultiTacticsTab,  label: '인사이트' },
-                    // 개인 전술 비활성화(2026-10-17) — 탭/딥링크/패널 렌더 모두 제거. 복구는 dev-log 참조.
-                ]}
+                tabs={tacticsTabs}
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
                 rightSlot={
@@ -1354,6 +1366,7 @@ const MultiTacticsView: React.FC = () => {
                     />
                 )}
                 {activeTab === 'team' && teamPanel}
+                {activeTab === 'instructions' && instructionsPanel}
                 {activeTab === 'training' && trainingPanel}
                 {activeTab === 'trainingLog' && trainingLogPanel}
                 {activeTab === 'insights' && insightsPanel}

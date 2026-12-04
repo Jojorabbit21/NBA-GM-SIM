@@ -36,7 +36,7 @@ interface DropdownProps {
 // 'bottom' 패널은 처음엔 트리거 아래(top)로 그리고, 실제 높이를 잰 뒤(fitted) 화면 아래가 모자라면 위로 뒤집거나(bottom)
 // 남은 공간만큼 maxHeight로 줄인다. [2026-10-18] 뎁스차트 마지막 줄 선수 드롭다운이 화면 아래로 잘려 선택 불가였던 문제.
 type PanelPos =
-    | { kind: 'bottom'; top?: number; bottom?: number; left: number; maxHeight?: number; fitted: boolean }
+    | { kind: 'bottom'; top?: number; bottom?: number; left: number; maxHeight?: number; fitted: boolean; shiftX?: number }
     | { kind: 'right'; bottom: number; left: number };
 
 const PANEL_GAP = 8;        // 트리거와 패널 사이
@@ -53,6 +53,17 @@ export function fitDropdownPanel(h: number, triggerTop: number, triggerBottom: n
     return spaceAbove > spaceBelow
         ? { placement: 'above', maxHeight: Math.max(spaceAbove, MIN_PANEL_HEIGHT) }
         : { placement: 'below', maxHeight: Math.max(spaceBelow, MIN_PANEL_HEIGHT) };
+}
+
+/**
+ * 패널이 화면 좌우 밖으로 나가면 안쪽으로 당길 거리(px, 순수 함수). 화면 안이면 0. [2026-12-05]
+ * 표의 오른쪽 끝 열이나 가로 스크롤된 폰 표에서 연 목록이 화면 밖으로 잘리던 문제(선수 지침 표에서 발견).
+ * 패널이 화면보다 넓으면 왼쪽 끝을 맞춘다.
+ */
+export function fitDropdownPanelX(panelLeft: number, panelWidth: number, viewportW: number): number {
+    const over = panelLeft + panelWidth - (viewportW - VIEWPORT_MARGIN);
+    const shifted = over > 0 ? panelLeft - over : panelLeft;
+    return Math.max(shifted, VIEWPORT_MARGIN) - panelLeft;
 }
 
 export const Dropdown: React.FC<DropdownProps> = ({
@@ -102,7 +113,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
         if (isExpanded && !pos) setPos(calcPos());
     }, [isExpanded, pos, calcPos]);
 
-    // 화면 안에 맞추기 — 패널이 그려진 직후(페인트 전) 실제 높이를 재서 1회 보정한다. 아래에 들어가면 그대로,
+    // 화면 안에 맞추기 — 패널이 그려진 직후(페인트 전) 실제 높이·폭을 재서 1회 보정한다. 아래에 들어가면 그대로,
     // 아래가 모자라고 위에 들어가면 위로 뒤집고, 양쪽 다 모자라면 더 넓은 쪽에 열고 maxHeight + 패널 스크롤.
     useLayoutEffect(() => {
         if (!isExpanded || !pos || pos.kind !== 'bottom' || pos.fitted) return;
@@ -111,10 +122,13 @@ export const Dropdown: React.FC<DropdownProps> = ({
         if (!panel || !trig) return;
         const rect = trig.getBoundingClientRect();
         const fit = fitDropdownPanel(panel.offsetHeight, rect.top, rect.bottom, window.innerHeight);
+        // 가로 — align right면 pos.left가 패널의 오른쪽 끝이다
+        const panelLeft = align === 'right' ? pos.left - panel.offsetWidth : pos.left;
+        const shiftX = fitDropdownPanelX(panelLeft, panel.offsetWidth, window.innerWidth);
         setPos(fit.placement === 'below'
-            ? { kind: 'bottom', left: pos.left, fitted: true, top: rect.bottom + PANEL_GAP, maxHeight: fit.maxHeight }
-            : { kind: 'bottom', left: pos.left, fitted: true, bottom: window.innerHeight - rect.top + PANEL_GAP, maxHeight: fit.maxHeight });
-    }, [isExpanded, pos]);
+            ? { kind: 'bottom', left: pos.left, fitted: true, top: rect.bottom + PANEL_GAP, maxHeight: fit.maxHeight, shiftX }
+            : { kind: 'bottom', left: pos.left, fitted: true, bottom: window.innerHeight - rect.top + PANEL_GAP, maxHeight: fit.maxHeight, shiftX });
+    }, [isExpanded, pos, align]);
 
     // Click outside to close
     useEffect(() => {
@@ -148,7 +162,9 @@ export const Dropdown: React.FC<DropdownProps> = ({
                             : {
                                 ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }),
                                 ...(pos.maxHeight !== undefined ? { maxHeight: pos.maxHeight } : {}),
-                                ...(align === 'right' ? { right: window.innerWidth - pos.left } : { left: pos.left }),
+                                ...(align === 'right'
+                                    ? { right: window.innerWidth - pos.left - (pos.shiftX ?? 0) }
+                                    : { left: pos.left + (pos.shiftX ?? 0) }),
                             }
                     }
                 >
@@ -206,5 +222,21 @@ export const DropdownButton: React.FC<{
             <span className="font-bold text-white text-xs lg:text-sm truncate">{label}</span>
         </div>
         <ChevronDown size={16} className={`text-slate-500 transition-transform group-hover:text-white flex-shrink-0 ml-2 ${isOpen ? 'rotate-180' : ''}`} />
+    </div>
+);
+
+/**
+ * 표 셀을 꽉 채우는 드롭다운 트리거 — 테두리·배경 없이 hover 틴트와 오른쪽 셰브론만. [2026-12-05]
+ * 뎁스 차트 선수 칸(DepthRotationBoard PlayerSlotDropdown)의 트리거를 옮긴 것으로, 선수 지침 표와 같이 쓴다.
+ * Dropdown의 trigger로 넘기고, 셀(td)은 패딩 0으로 둔다. 높이를 못박아야 하면 className으로(h-9 등).
+ */
+export const DropdownCellTrigger: React.FC<{ isOpen?: boolean; className?: string; children?: React.ReactNode }> = ({ isOpen, className = '', children }) => (
+    <div className={`relative w-full h-full flex items-center gap-1.5 pl-3 pr-8 text-sm font-semibold hover:bg-white/5 transition-all ${className}`}>
+        {children}
+        <ChevronDown
+            size={13}
+            strokeWidth={2}
+            className={`absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+        />
     </div>
 );

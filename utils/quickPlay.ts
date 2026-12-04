@@ -93,7 +93,7 @@ export function buildTacticsFromDepth(
     };
     const rotationMap = deps.computeRotationMap(depthChart, 'Overwork', roster);
     if (prev) {
-        return { ...prev, starters, rotationMap, depthChart, minutesLimits: {}, stopperId: undefined, playerTactics: undefined };
+        return { ...prev, starters, rotationMap, depthChart, minutesLimits: {}, stopperId: undefined, playerTactics: undefined, playerInstructions: undefined };
     }
     const starterPlayers = Object.values(starters).map(id => roster.find(p => p.id === id)).filter((p): p is Player => !!p);
     return { sliders: deps.slidersForStarters(starterPlayers), starters, rotationMap, minutesLimits: {}, depthChart };

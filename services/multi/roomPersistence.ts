@@ -11,6 +11,7 @@ import type { LeagueFAPool } from '../../types/generatedPlayer';
 import type { LeagueFAMarket } from '../../types/fa';
 import type { LeagueTrainingConfigs } from '../../types/training';
 import type { CoachFAPool } from '../../types/coaching';
+import { withCleanPlayerInstructions } from '../../utils/playerInstructions';
 
 // ─── 방(Room) 수준 상태 저장 ──────────────────────────────────────────────────
 // 싱글의 saveCheckpoint 패턴을 따름. 방은 반드시 먼저 존재해야 한다 (update only).
@@ -121,7 +122,8 @@ export const saveMemberTactics = async (
     presetSlots?: Partial<Record<'depth' | 'team', number | null>>,
 ): Promise<{ error: string | null }> => {
     const payload: Record<string, unknown> = {};
-    if (tactics    !== undefined) payload.tactics     = tactics;
+    // [2026-12-05] 선수 지침은 보내기 전에 허용 필드·값만 남긴다 — DB 제약(player_instructions_valid)에 걸리면 전술 저장이 통째로 실패한다
+    if (tactics    !== undefined) payload.tactics     = withCleanPlayerInstructions(tactics);
     if (depthChart !== undefined) payload.depth_chart = depthChart;
     if (presetSlots?.depth !== undefined) payload.depth_preset_slot = presetSlots.depth;
     if (presetSlots?.team  !== undefined) payload.team_preset_slot  = presetSlots.team;
@@ -145,7 +147,7 @@ export const adminSaveMemberTactics = async (
     depthChart: DepthChart | null,
 ): Promise<{ error: string | null; changed: boolean }> => {
     const { data, error } = await supabase.rpc('admin_save_member_tactics', {
-        p_room_id: roomId, p_member_user_id: memberUserId, p_tactics: tactics, p_depth_chart: depthChart,
+        p_room_id: roomId, p_member_user_id: memberUserId, p_tactics: withCleanPlayerInstructions(tactics), p_depth_chart: depthChart,
     });
     if (error) return { error: error.message, changed: false };
     return { error: null, changed: !!(data as { changed?: boolean } | null)?.changed };

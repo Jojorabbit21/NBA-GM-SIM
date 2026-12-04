@@ -2,7 +2,7 @@
 // 트레이드/방출 시 서버(SQL strip_players_from_tactics)가 나간 선수 ID만 지우는데, 접속 중이던
 // 클라이언트의 메모리 상태엔 그 ID가 남아 있다가 저장 시 통째로 덮어써져 되돌아오는 걸 막는다.
 // SQL 헬퍼(migrations/strip_players_from_tactics_instead_of_reset.sql)와 같은 규칙:
-//   starters → '' / rotationMap·minutesLimits·playerTactics → 키 삭제 / stopperId → 삭제 /
+//   starters → '' / rotationMap·minutesLimits·playerTactics·playerInstructions → 키 삭제 / stopperId → 삭제 /
 //   depthChart → 해당 슬롯 null (순번 인덱스 보존). sliders 등 선수 ID와 무관한 필드는 그대로.
 import type { DepthChart, GameTactics } from '../types';
 
@@ -42,6 +42,7 @@ export function pruneTacticsToRoster(
         if (tactics.rotationMap)   nextTactics.rotationMap   = pruneKeys(tactics.rotationMap, keep)!;
         if (tactics.minutesLimits) nextTactics.minutesLimits = pruneKeys(tactics.minutesLimits, keep)!;
         if (tactics.playerTactics) nextTactics.playerTactics = pruneKeys(tactics.playerTactics, keep);
+        if (tactics.playerInstructions) nextTactics.playerInstructions = pruneKeys(tactics.playerInstructions, keep);   // [2026-12-05] 선수 지침도 같은 규칙(SQL 쪽도 같이)
         if (tactics.stopperId && !keep.has(tactics.stopperId)) delete nextTactics.stopperId;
         if (tactics.depthChart)    nextTactics.depthChart    = pruneDepthChart(tactics.depthChart, keep);
     }

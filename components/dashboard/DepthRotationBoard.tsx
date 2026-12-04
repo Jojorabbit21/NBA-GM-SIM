@@ -9,8 +9,8 @@ import { OvrBadge } from '../common/OvrBadge';
 import { ConditionBar } from '../common/ConditionBar';
 import { InjuryStatusBadge } from '../common/InjuryStatusBadge';
 import { formatPlayerActiveInjuryLabel } from '../../services/multi/activeInjuryStatus';
-import { Dropdown } from '../common/Dropdown';
-import { AlertCircle, CheckCircle2, RotateCcw, ChevronDown, GripVertical } from 'lucide-react';
+import { Dropdown, DropdownCellTrigger } from '../common/Dropdown';
+import { AlertCircle, CheckCircle2, RotateCcw, GripVertical } from 'lucide-react';
 import { GanttBar, computeStints, type Stint, type DragState } from './RotationGanttChart';
 import { useIsPhone } from '../../hooks/useViewportClass';
 import { FooterSlotWide, useHasFooterSlot } from '../common/footerSlot';
@@ -114,7 +114,7 @@ export const PlayerSlotDropdown: React.FC<{
             isOpen={open}
             onOpenChange={setOpen}
             trigger={
-                <div className="relative w-full h-full flex items-center gap-1.5 pl-3 pr-8 text-sm font-semibold hover:bg-white/5 transition-all">
+                <DropdownCellTrigger isOpen={open}>
                     <span className={`min-w-0 truncate ${selectedPlayer ? 'text-slate-200' : 'text-slate-500'}`}>
                         {selectedPlayer ? selectedPlayer.name : '선수 선택'}
                     </span>
@@ -127,12 +127,7 @@ export const PlayerSlotDropdown: React.FC<{
                             strokeWidth={4}
                         />
                     )}
-                    <ChevronDown
-                        size={13}
-                        strokeWidth={2}
-                        className={`absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
-                    />
-                </div>
+                </DropdownCellTrigger>
             }
         >
             <div className="p-1 max-h-72 overflow-y-auto custom-scrollbar">
