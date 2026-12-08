@@ -27,6 +27,8 @@ interface MultiFullCourtChartProps {
     /** split 헤더의 글자색 — 팀 컬러 위 대비색(점보트론과 같은 awayText/homeText). 없으면 흰색 */
     awayTextColor?: string;
     homeTextColor?: string;
+    /** [2026-12-08] 가장 마지막 슛 강조(라이브용) — 찍히는 순간 크게 나타났다 줄고, 둘레에서 원이 몇 번 퍼진 뒤, 다음 슛까지 흰 테두리 유지 */
+    highlightLatest?: boolean;
 }
 
 interface PlayerOption { id: string; name: string }
@@ -90,8 +92,10 @@ export const MultiFullCourtChart: React.FC<MultiFullCourtChartProps> = ({
     awayTeamId, awayColor, awayAbbr,
     shotEvents,
     courtOwnerId, courtShowLogo,
-    headerVariant = 'legend', awayTextColor, homeTextColor,
+    headerVariant = 'legend', awayTextColor, homeTextColor, highlightLatest = false,
 }) => {
+    // 강조할 마지막 슛 — 받은 슛 전체의 마지막(선수 필터로 가려졌으면 강조 없음)
+    const latestShotId = highlightLatest && shotEvents.length > 0 ? shotEvents[shotEvents.length - 1].id : null;
     const { style: court } = useCourtLoadout(courtOwnerId);
     // [Fix 2026-08-04] 컨테이너 크기를 별도 ResizeObserver state로 추적하던 방식 제거 — 그 state가
     // 최신 렌더 크기를 못 따라잡은 순간(마운트 직후 등)엔 툴팁 위치 계산이 크게 어긋났다. 이제
@@ -242,6 +246,26 @@ export const MultiFullCourtChart: React.FC<MultiFullCourtChartProps> = ({
                         const color = shot.teamId === homeTeamId ? homeColor : awayColor;
                         const cx    = shot.x * 10;
                         const cy    = shot.y * 10;
+                        // 마지막 슛 강조 — key에 표시를 넣어 "마지막이 된 순간" 새로 마운트되며 애니메이션이 처음부터 재생된다
+                        if (latestShotId != null && shot.id === latestShotId) {
+                            return (
+                                <g key={`${shot.id}-${i}-latest`} transform={`translate(${cx},${cy})`} pointerEvents="none">
+                                    <circle r={9} fill="none" stroke={shot.isMake ? color : '#fff'} strokeWidth={2} className="shot-latest-ping" />
+                                    <g className="shot-latest-land">
+                                        {shot.isMake ? (
+                                            <circle r={8.5} fill={color} stroke="#fff" strokeWidth={2} />
+                                        ) : (
+                                            <>
+                                                <line x1="-6" y1="-6" x2="6" y2="6" stroke="#fff" strokeWidth={5.5} strokeLinecap="round" />
+                                                <line x1="-6" y1="6" x2="6" y2="-6" stroke="#fff" strokeWidth={5.5} strokeLinecap="round" />
+                                                <line x1="-6" y1="-6" x2="6" y2="6" stroke={color} strokeWidth={3} strokeLinecap="round" />
+                                                <line x1="-6" y1="6" x2="6" y2="-6" stroke={color} strokeWidth={3} strokeLinecap="round" />
+                                            </>
+                                        )}
+                                    </g>
+                                </g>
+                            );
+                        }
                         return (
                             <g key={`${shot.id}-${i}`}>
                                 {shot.isMake ? (

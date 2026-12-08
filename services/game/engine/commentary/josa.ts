@@ -8,7 +8,7 @@
 function finalConsonant(word: string): number {
     const c = word.charCodeAt(word.length - 1);
     if (c >= 0xAC00 && c <= 0xD7A3) return (c - 0xAC00) % 28;
-    if (c >= 48 && c <= 57) return [1, 8, 0, 1, 0, 0, 1, 8, 1, 0][c - 48];   // 영·일·이·삼·사·오·육·칠·팔·구 (ㄹ=8, 그 외 받침=1)
+    if (c >= 48 && c <= 57) return [1, 8, 0, 1, 0, 0, 1, 8, 8, 0][c - 48];   // 영·일·이·삼·사·오·육·칠·팔·구 (ㄹ=8, 그 외 받침=1)
     return 0;
 }
 

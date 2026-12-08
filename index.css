@@ -239,6 +239,21 @@ body {
 }
 .animate-pbp-row-flash { animation: pbp-row-flash 1.8s ease-out; }
 
+/* [2026-12-08] 라이브 샷차트 — 가장 마지막 슛 강조(MultiFullCourtChart highlightLatest).
+   land: 찍히는 순간 2배 크기에서 제 크기로. ping: 둘레의 원이 바깥으로 퍼지며 사라지기를 3번, 끝나면 안 보이는 상태로 유지(forwards).
+   SVG 요소라 transform-box: fill-box로 자기 중심 기준 확대. */
+@keyframes shot-latest-land {
+    0%   { transform: scale(2.2); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+@keyframes shot-latest-ping {
+    0%   { transform: scale(1); opacity: 0.9; }
+    100% { transform: scale(3.4); opacity: 0; }
+}
+.shot-latest-land { transform-box: fill-box; transform-origin: center; animation: shot-latest-land 0.3s ease-out; }
+.shot-latest-ping { transform-box: fill-box; transform-origin: center; opacity: 0; animation: shot-latest-ping 1.1s ease-out 0.25s 3 forwards; }
+@media (prefers-reduced-motion: reduce) { .shot-latest-land, .shot-latest-ping { animation: none; } }
+
 /* [2026-10-23] 라이브 박스스코어 스탯 셀 — 포제션 변화분(box_timeline tick.d)이 반영된 셀. 틴트는 다음 변동까지 유지(정적
    클래스 bg-*/[0.18]), 도착 순간만 더 밝게(0.35) 켜졌다가 유지 밝기로 내려온다. 끝 키프레임 = 정적 클래스 값이라 애니메이션이
    끝나도 튀지 않는다(fill-mode none). 셀 key에 틱 시각을 넣어 새 포제션마다 DOM이 다시 마운트되며 처음부터 재생. */

@@ -21,6 +21,9 @@ import type { PbpLog, PlayerBoxScore, BoxTick, BoxDelta, RotationData } from '..
 import type { Game, ShotEvent, Team, Player } from '../../../types';
 import { useServerClock, getServerNow } from '../../../utils/serverClock';
 import { useUnrevealedGamesKey } from '../../../hooks/useUnrevealedGamesKey';
+import { isGameEndLog, gameEndCommentary, findBuzzerWinner } from '../../../utils/gameEndCommentary';
+import { buildTimeoutCommentary } from '../../../utils/timeoutCommentary';
+import { buildFlowCommentary } from '../../../utils/flowCommentary';
 import { getReplayDurationMs, getGameDisplayState, resolveRealAt, isFinal, replayLengthMsFor } from './multiGameReveal';
 import { fetchLiveGameView } from '../../../services/multi/liveGameService';
 import { loadGame } from '../../../services/multi/gameQueries';
@@ -60,7 +63,7 @@ import { pbpLogCategory, PBP_TEXT_COLOR, PBP_SUB_COLOR, PBP_SCORE_HIGHLIGHT, pbp
 
 const TOTAL_GAME_SECONDS  = 2880;
 const LIVE_POLL_MS        = 5000;
-const HOLD_BUTTON_FALLBACK_MS = 4000;   // 종료 문구가 안 뜬 경우 "경기 결과 보기" 버튼을 띄우는 대기 시간
+const FLOW_COMMENTARY_HOLD_MS = 2000;   // 라이브코멘터리가 흐름 안내 줄(쿼터 시작·종료 등)을 붙잡아 두는 최소 시간
 const DEV_END_LEAD_MS     = 30000;   // ?devLive=end — 종료 몇 ms 전부터 재생할지
 // [2026-09-01] ?section= 딥링크 검증용 — 6섹션 탭 배열(아래 렌더 안, ~2100줄 근방)의 id와
 // 동일한 값 목록. 그 배열은 JSX 안에서 렌더 시점에 만들어져 재사용이 번거로워 별도로 둠.
@@ -288,8 +291,8 @@ function crossedCombo(old: Record<JumbotronStat, number>, cur: Record<JumbotronS
 // [Fix 2026-08-04] combo 이벤트(더블더블 등) kind 추가.
 type JumbotronEvent =
     | { kind: 'stat'; key: string; player: PlayerBoxScore; stat: JumbotronStat; value: number; isHome: boolean }
-    | { kind: 'combo'; key: string; player: PlayerBoxScore; combo: ComboMilestone; isHome: boolean }
-    | { kind: 'flow'; key: string; text: string };
+    | { kind: 'combo'; key: string; player: PlayerBoxScore; combo: ComboMilestone; isHome: boolean };
+// [2026-12-08] 흐름 이벤트(flow)는 전광판에서 제거 — 라이브코멘터리가 맡는다.
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -2472,33 +2475,52 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         if (newEvents.length > 0) setJumbotronQueue(q => [...q, ...newEvents].slice(-5));
     }, [liveHomeBox, liveAwayBox]);
 
-    // 경기 시작/쿼터 종료/하프타임/경기 종료 등 흐름 이벤트(teamId === 'SYSTEM')도 전광판에 노출.
-    // visibleEvents는 라이브 리플레이 중 시간이 지날수록 뒤에서부터 새 로그가 드러나는 배열이라,
-    // 직전 렌더의 길이를 기준으로 "새로 드러난 구간"만 훑어 SYSTEM 로그를 큐에 추가한다.
-    // 마운트 시점에 이미 드러나 있던(중간 참여) 로그는 첫 실행에서 기준선만 잡고 큐에 안 넣는다.
-    const flowSeenCountRef = useRef<number | null>(null);
-
-    useEffect(() => {
-        // [Fix 2026-08-04] "진행 중인 경기에 입장하면 클락과 무관하게 항상 팁오프 메세지가 뜬다"
-        // 버그 — gameData 로드 전엔 visibleEvents가 항상 빈 배열([])이라, 로드 전 렌더에서 먼저
-        // 기준선을 0으로 잡아버리고, 직후 gameData가 로드되며 그동안 쌓인 전체 백로그(경기 시작
-        // 포함)가 한꺼번에 "새로 드러난 구간"으로 오인되고 있었다. gameData가 실제로 준비되기
-        // 전에는 기준선을 잡지 않도록 가드해서, 중간 참여 시 이미 지나간 로그(팁오프 등)는
-        // 정상적으로 기준선에 포함되고 그 이후 로그만 큐에 쌓이게 한다.
-        if (!gameData) return;
-        if (flowSeenCountRef.current === null) {
-            flowSeenCountRef.current = visibleEvents.length;
+    // [2026-12-08] 흐름 안내(경기 시작·쿼터 시작/종료·하프타임 등 teamId === 'SYSTEM')는 전광판에서 빼고 라이브코멘터리가 맡는다.
+    // 라이브코멘터리는 가장 최근 한 줄만 띄우는데, 안내 줄은 바로 다음 플레이에 덮이므로(쿼터 사이에도 중계가 쉬지 않음)
+    // 한 줄당 FLOW_COMMENTARY_HOLD_MS 동안 붙잡아 두고 그 뒤에 가장 최근 줄로 넘어간다. 플레이끼리는 바로 교체.
+    // 안내 줄이 한꺼번에 여러 개 드러나면(쿼터 경계의 "1쿼터 종료" + "2쿼터 시작") 순서대로 하나씩 보여준다.
+    // 처음 불러온 시점에 이미 지나간 줄은 기준선만 잡는다(중간 입장 시 지난 안내를 다시 띄우지 않음).
+    const [commentaryIdx, setCommentaryIdx] = useState(-1);
+    const commentarySeenRef = useRef<number | null>(null);
+    const commentaryQueueRef = useRef<number[]>([]);                              // 아직 안 보여준 안내 줄(인덱스)
+    const commentaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);   // 안내 줄을 붙잡고 있는 동안만 값이 있음
+    const visibleLenRef = useRef(0);
+    visibleLenRef.current = visibleEvents.length;
+    const advanceCommentaryRef = useRef<() => void>(() => {});
+    advanceCommentaryRef.current = () => {
+        const next = commentaryQueueRef.current.shift();
+        if (next === undefined) {
+            commentaryTimerRef.current = null;
+            setCommentaryIdx(visibleLenRef.current - 1);
             return;
         }
-        if (visibleEvents.length > flowSeenCountRef.current) {
-            const newLogs = visibleEvents.slice(flowSeenCountRef.current);
-            const flowEvents: JumbotronEvent[] = newLogs
-                .filter(l => l.teamId === 'SYSTEM')
-                .map((l, i) => ({ kind: 'flow', key: `flow-${flowSeenCountRef.current}-${i}-${l.text}`, text: l.text }));
-            if (flowEvents.length > 0) setJumbotronQueue(q => [...q, ...flowEvents].slice(-5));
+        setCommentaryIdx(next);
+        commentaryTimerRef.current = setTimeout(() => advanceCommentaryRef.current(), FLOW_COMMENTARY_HOLD_MS);
+    };
+    useEffect(() => {
+        const resetHold = () => {
+            commentaryQueueRef.current = [];
+            if (commentaryTimerRef.current) { clearTimeout(commentaryTimerRef.current); commentaryTimerRef.current = null; }
+        };
+        if (!gameData) { commentarySeenRef.current = null; resetHold(); return; }
+        const len = visibleEvents.length;
+        const seen = commentarySeenRef.current;
+        if (seen === null || len < seen) {   // 첫 기준선, 또는 되감기(개발용 반복 재생)
+            commentarySeenRef.current = len;
+            resetHold();
+            setCommentaryIdx(len - 1);
+            return;
         }
-        flowSeenCountRef.current = visibleEvents.length;
+        if (len === seen) return;
+        for (let i = seen; i < len; i++) {
+            if (visibleEvents[i].teamId === 'SYSTEM' && !isGameEndLog(visibleEvents[i])) commentaryQueueRef.current.push(i);
+        }
+        commentarySeenRef.current = len;
+        if (commentaryTimerRef.current) return;                    // 안내 줄을 붙잡는 중 — 끝나면 큐 또는 가장 최근 줄로
+        if (commentaryQueueRef.current.length > 0) advanceCommentaryRef.current();
+        else setCommentaryIdx(len - 1);
     }, [visibleEvents, gameData]);
+    useEffect(() => () => { if (commentaryTimerRef.current) clearTimeout(commentaryTimerRef.current); }, []);
 
     // [Fix 2026-08-03] 큐의 "가장 오래된" 항목이 아니라 "가장 최신" 항목을 꺼내 쓰고, 나머지(더 오래된
     // 대기열)는 전부 버린다 — PBP 로그가 이미 지나간 옛날 이벤트를 뒤늦게 보여주는 대신, 항상 "지금
@@ -2516,21 +2538,8 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         return () => clearTimeout(t);
     }, [activeJumbotron]);
 
-    // [2026-12-08] "경기 결과 보기" 버튼 — 종료 뒤 머무르는 중, 전광판의 경기 종료 문구가 지나가고 쿼터별 득점표가 돌아온 순간부터 표시.
-    // 종료 문구가 이미 지나간 뒤 머무르기에 들어온 경우(문구가 다시 안 뜸)는 HOLD_BUTTON_FALLBACK_MS 뒤에 표시.
-    const [resultButtonFor, setResultButtonFor] = useState<string | null>(null);
-    const holdJumbotronSeenRef = useRef(false);
-    useEffect(() => {
-        if (!holdLive) { holdJumbotronSeenRef.current = false; return; }
-        if (activeJumbotron) { holdJumbotronSeenRef.current = true; return; }
-        if (holdJumbotronSeenRef.current && jumbotronQueue.length === 0) setResultButtonFor(resolvedGameId ?? null);
-    }, [holdLive, activeJumbotron, jumbotronQueue, resolvedGameId]);
-    useEffect(() => {
-        if (!holdLive) return;
-        const t = setTimeout(() => { if (!holdJumbotronSeenRef.current) setResultButtonFor(resolvedGameId ?? null); }, HOLD_BUTTON_FALLBACK_MS);
-        return () => clearTimeout(t);
-    }, [holdLive, resolvedGameId]);
-    const showResultButton = holdLive && !activeJumbotron && !!resolvedGameId && resultButtonFor === resolvedGameId;
+    // [2026-12-08] "경기 결과 보기" 버튼 — 종료 뒤 머무르는 동안 표시(전광판 종료 문구가 없어져 기다릴 것이 없음).
+    const showResultButton = holdLive;
 
     // 현재 코트 위 선수(양 팀 합산) — 박스스코어 행 하이라이트용
     const onCourtIds = useMemo<Set<string>>(() => {
@@ -2614,6 +2623,40 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
     const clockUnderMinute = /^0?0:/.test(currentTimeRemaining);
     const clockColor = clockUnderMinute ? 'text-red-500' : 'text-slate-300';
     const openResult = () => setResultOpenedFor(resolvedGameId ?? null);
+    // [2026-12-08] 경기 종료 코멘터리 — 종료 안내 줄이 공개된 뒤에만 만든다(그 시점엔 currentScore가 최종 점수).
+    // 중계 로그(라이브·결과 화면)에서 "경기 종료 (Final)" 줄 대신 표시. 전광판 문구는 짧은 원문 그대로.
+    const gameEndText = useMemo(() => {
+        if (!visibleEvents.some(isGameEndLog)) return null;
+        return gameEndCommentary({
+            homeName, awayName, homeScore: currentScore.home, awayScore: currentScore.away,
+            otPeriods: otVisible, buzzerPlayer: findBuzzerWinner(visibleEvents), seed: gameData?.game_id ?? resolvedGameId ?? '',
+        });
+    }, [visibleEvents, homeName, awayName, currentScore, otVisible, gameData?.game_id, resolvedGameId]);
+    // [2026-12-08] 타임아웃 코멘터리 — 공개된 로그만 근거로 타임아웃 줄마다 문장을 만든다(키 = 로그 객체).
+    // 중계 로그에는 뒤에 "(잔여 N회)"를 붙이고, 라이브코멘터리 박스에는 문장만.
+    const timeoutTexts = useMemo(
+        () => buildTimeoutCommentary(visibleEvents, { homeTeamId: homeTeamId ?? '', homeName, awayName, seed: gameData?.game_id ?? resolvedGameId ?? '' }),
+        [visibleEvents, homeTeamId, homeName, awayName, gameData?.game_id, resolvedGameId],
+    );
+    // [2026-12-08] 흐름 안내 코멘터리 — 라이브코멘터리 박스에서만 사용(중계 로그는 엔진 원문 그대로).
+    const flowTexts = useMemo(
+        () => buildFlowCommentary(visibleEvents, { homeName, awayName, seed: gameData?.game_id ?? resolvedGameId ?? '' }),
+        [visibleEvents, homeName, awayName, gameData?.game_id, resolvedGameId],
+    );
+    const pbpTextOf = (log: PbpLog): string => {
+        const t = timeoutTexts.get(log);
+        if (!t) return pbpDisplayText(log.text);
+        return log.timeoutsLeft != null ? `${t} (잔여 ${log.timeoutsLeft}회)` : t;
+    };
+    const resultPbpLogs = useMemo(() => {
+        const all = gameData?.events ?? [];
+        if (!gameEndText && timeoutTexts.size === 0) return all;
+        return all.map(e => {
+            if (gameEndText && isGameEndLog(e)) return { ...e, text: gameEndText };
+            const t = timeoutTexts.get(e);
+            return t ? { ...e, text: e.timeoutsLeft != null ? `${t} (잔여 ${e.timeoutsLeft}회)` : t } : e;
+        });
+    }, [gameData?.events, gameEndText, timeoutTexts]);
 
     // 결과 화면(6섹션 통합 페이지) 스크롤스파이 — 뷰포트 상단 30% 안에 처음 걸리는 섹션을 active로 표시.
     // showBox(경기 종료) 상태에서만 의미가 있지만, 훅은 早리턴 이전에서 무조건 호출해야 하므로 여기 둠.
@@ -2851,14 +2894,14 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                     if (isFlowEvent) {
                         return (
                             <div key={idx} className={`flex items-center justify-center ${isPhone ? 'py-2 px-4 text-xs' : 'py-2 px-3 text-sm'} border-b border-slate-800/50 leading-relaxed text-center ${PBP_TEXT_COLOR.system}${flashClass}`}>
-                                {log.text}
+                                {gameEndText && isGameEndLog(log) ? gameEndText : log.text}
                             </div>
                         );
                     }
                     const category = pbpLogCategory(log);
                     const scored = pbpScored(log);
                     const lineColor = category === 'injury' ? PBP_TEXT_COLOR.injury : PBP_TEXT_COLOR.play;
-                    const lineText = pbpDisplayText(log.text);
+                    const lineText = pbpTextOf(log);
 
                     if (isPhone) {
                         const subIn  = log.text.startsWith('교체:') ? log.text.match(/IN \[(.*?)\]/) : null;
@@ -2950,19 +2993,42 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         </>
     );
 
-    // 스코어버그 점보트론 칸 — 이벤트(마일스톤/흐름)가 있으면 2.2초간 쿼터표 자리를 교체. 데스크톱·폰 공용(compact = 폰 글자 크기).
+    // [2026-12-08] 라이브코멘터리(게임 센터 탭, 샷차트 위) — 가장 최근 줄 하나(commentaryIdx: 흐름 안내 줄은 잠깐 붙잡아 둠).
+    // 플레이 = 박스 배경이 그 플레이를 한 팀의 테마 색, 글자색은 배경 밝기에 따라 흰색/검은색(getReadableTextColor).
+    // 흐름 안내(SYSTEM — 경기 시작·쿼터 시작/종료·하프타임 등) = 어느 팀 것도 아니므로 중립 배경(slate-800)·흰 글자·기본 테두리.
+    // 높이 고정(샷차트가 밀리지 않게).
+    // 데스크톱 = 카드(76px, 사방 테두리 2px 서브 컬러, 글자 18). 폰 = 바깥 여백(사방 8) 안의 박스(56px, 모서리 6px, 사방 테두리 2px 서브 컬러, 글자 14 — 모바일 §9-7).
+    const renderLiveCommentary = (phone: boolean) => {
+        const shell = phone ? 'h-14 overflow-hidden rounded-md border border-slate-800' : `shrink-0 h-[76px] ${LIVE_CARD}`;
+        // 폰은 박스 바깥에 여백(사방 8)
+        const wrap = (box: React.ReactNode) => (phone ? <div className="shrink-0 p-2">{box}</div> : box);
+        const idx = Math.min(commentaryIdx, visibleEvents.length - 1);
+        const log = idx >= 0 ? visibleEvents[idx] : null;
+        if (!log) return wrap(<div className={shell} />);
+        // 흐름 안내 줄 — 중립 배경. 경기가 끝나면 종료 코멘터리(버저비터 포함)를 승리 팀 색으로
+        const isFlow = !gameEndText && log.teamId === 'SYSTEM';
+        const isHomePlay = gameEndText ? currentScore.home > currentScore.away : log.teamId === homeTeamId;
+        const bg = isFlow ? '#1e293b' : isHomePlay ? homeColor : awayColor;
+        // 테두리 = 그 팀의 서브 컬러(없는 팀 — 올스타 등 — 과 흐름 안내는 기본 테두리색 그대로)
+        const borderColor = isFlow ? undefined : (isHomePlay ? homeTeam : awayTeam)?.color_secondary || undefined;
+        return wrap(
+            <div className={`${shell} ${borderColor ? 'border-2' : ''}`} style={borderColor ? { borderColor } : undefined}>
+                <div
+                    key={gameEndText ? 'end' : idx}
+                    className="h-full flex items-center justify-center px-4 text-center animate-in fade-in duration-300"
+                    // 팀 색 위에 위→아래 밝음→어두움 그라데이션(주황 CTA 버튼과 같은 방향)
+                    style={{ backgroundColor: bg, backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,0.16), rgba(0,0,0,0.22))', color: getReadableTextColor(bg) }}
+                >
+                    <span className={`${phone ? 'text-sm' : 'text-lg'} font-bold leading-snug line-clamp-2 ko-normal`}>{gameEndText ?? timeoutTexts.get(log) ?? flowTexts.get(log) ?? pbpDisplayText(log.text)}</span>
+                </div>
+            </div>
+        );
+    };
+
+    // 스코어버그 점보트론 칸 — 이벤트(마일스톤)가 있으면 2.2초간 쿼터표 자리를 교체. 데스크톱·폰 공용(compact = 폰 글자 크기).
     const renderJumbotronSlot = (compact: boolean) => (
         activeJumbotron ? (
-            activeJumbotron.kind === 'flow' ? (
-                <div key={activeJumbotron.key} className="flex items-center justify-center animate-in fade-in duration-300">
-                    <span
-                        className={`${compact ? 'text-[15px]' : 'text-base'} font-black text-white text-center`}
-                        style={{ textShadow: '0 0 10px rgba(255,255,255,0.45)' }}
-                    >
-                        {activeJumbotron.text}
-                    </span>
-                </div>
-            ) : activeJumbotron.kind === 'combo' ? (
+            activeJumbotron.kind === 'combo' ? (
                 <MilestoneJumbotronBody
                     key={activeJumbotron.key}
                     teamAbbr={activeJumbotron.isHome ? homeAbbr : awayAbbr}
@@ -3329,6 +3395,8 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
             // 샷차트는 팀명 헤더 없이(위 스코어버그 밴드가 팀 구분), 피드는 데스크톱 카드처럼 최대 70vh 안 스크롤, 패널은 카드 없이 위아래 선만.
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar-hide">
                 {liveWarning && <div className="p-4 pb-0"><InlineNotice tone="warning">{liveWarning}</InlineNotice></div>}
+                {/* 라이브코멘터리 — 탭 바로 아래, 샷차트 위(라이브 전용) */}
+                {isLive && renderLiveCommentary(true)}
                 <div className="border-b border-slate-800">
                     <MultiFullCourtChart
                         homeTeamId={(homeTeamId ?? '')}
@@ -3338,6 +3406,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                         awayColor={awayColor}
                         awayAbbr={awayAbbr}
                         shotEvents={visibleShotEvents}
+                        highlightLatest={isLive}
                         courtOwnerId={homeTeam?.user_id ?? null}
                         courtShowLogo={homeTeam?.court_show_logo}
                         headerVariant="none"
@@ -3376,6 +3445,9 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                 <div className="flex-1 min-w-0 flex flex-col gap-4">
                     {liveWarning && <InlineNotice tone="warning" className="shrink-0">{liveWarning}</InlineNotice>}
 
+                    {/* 라이브코멘터리 — 라이브 전용(예정 상태엔 플레이가 없어 그리지 않음) */}
+                    {isLive && renderLiveCommentary(false)}
+
                     {/* 샷차트 카드 */}
                     <div className={`shrink-0 ${LIVE_CARD}`}>
                         <MultiFullCourtChart
@@ -3386,6 +3458,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                             awayColor={awayColor}
                             awayAbbr={awayAbbr}
                             shotEvents={visibleShotEvents}
+                            highlightLatest={isLive}
                             courtOwnerId={homeTeam?.user_id ?? null}
                             courtShowLogo={homeTeam?.court_show_logo}
                             headerVariant="split"
@@ -3624,7 +3697,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
 
                     <ResultSection sectionKey="pbp" title="경기 기록" sectionRefs={sectionRefs} tabMode={isPhone} activeKey={activeSection}>
                         <GamePbpTab
-                            logs={gameData?.events ?? []}
+                            logs={resultPbpLogs}
                             homeTeam={homeTeamAdapter}
                             awayTeam={awayTeamAdapter}
                             shotEvents={gameData?.shot_events ?? []}
