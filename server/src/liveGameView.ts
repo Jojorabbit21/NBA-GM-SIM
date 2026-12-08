@@ -15,6 +15,11 @@ export const TOTAL_GAME_SECONDS = 2880;       // 48분 경기
 /** 기본 리플레이 길이 — [2026-09-18 2단계] 실제 값은 리그 설정(leagues.replay_minutes)이며 호출부가
  *  replayConfig.getRoomReplayMs()로 구해 replayMs 인자로 넘긴다. 인자를 생략하면 이 기본값. */
 export const REPLAY_DURATION_MS = 10 * 60_000;
+/** [2026-12-08] 라이브 선공개 구간 — /live-game(경기 화면)은 "지금 + 이만큼"까지 잘라 내려주고, 클라이언트가 자기 시계로
+ *  제시각에 드러낸다. 5초 폴링 사이에 공개되는 이벤트를 미리 갖고 있어야 하나씩 제때 재생되고 마지막 구간도 끝까지 나온다
+ *  (예전엔 5초 묶음으로 들어왔고, 마지막 폴링 뒤 최대 5초 분량은 종료 순간에야 도착했다). 폴링 주기(5초) + 통신 여유.
+ *  네트워크 응답에는 이 구간만큼 앞선 이벤트가 실린다(사용자 결정). 일정 목록 요약(buildLiveSummary)에는 적용하지 않는다. */
+export const LIVE_LOOKAHEAD_MS = 8_000;
 
 interface PbpLog {
     quarter: number;
@@ -207,12 +212,13 @@ export function buildWindowedView(row: GamePbpSource, nowMs: number, replayDurat
         };
     }
 
-    // live: elapsedMs까지 공개된 부분만 자른다. 최종 스코어 컬럼은 절대 포함하지 않는다.
-    const events      = (row.events ?? []).filter(e => withinElapsed(pbpToGameSeconds(e), elapsedMs, replayDurationMs));
-    const shotEvents   = (row.shot_events ?? []).filter(e => withinElapsed(shotToGameSeconds(e), elapsedMs, replayDurationMs));
+    // live: elapsedMs + 선공개 구간까지만 자른다. 최종 스코어 컬럼은 절대 포함하지 않는다.
+    const cutMs = elapsedMs + LIVE_LOOKAHEAD_MS;
+    const events      = (row.events ?? []).filter(e => withinElapsed(pbpToGameSeconds(e), cutMs, replayDurationMs));
+    const shotEvents   = (row.shot_events ?? []).filter(e => withinElapsed(shotToGameSeconds(e), cutMs, replayDurationMs));
     const boxTimeline  = (row.box_timeline ?? []).filter(t => {
         const replayMs = (t.t / TOTAL_GAME_SECONDS) * replayDurationMs;
-        return replayMs <= elapsedMs;
+        return replayMs <= cutMs;
     });
 
     return {

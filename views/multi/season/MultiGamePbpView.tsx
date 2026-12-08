@@ -21,7 +21,7 @@ import type { PbpLog, PlayerBoxScore, BoxTick, BoxDelta, RotationData } from '..
 import type { Game, ShotEvent, Team, Player } from '../../../types';
 import { useServerClock, getServerNow } from '../../../utils/serverClock';
 import { useUnrevealedGamesKey } from '../../../hooks/useUnrevealedGamesKey';
-import { getReplayDurationMs, getGameDisplayState, resolveRealAt, isFinal } from './multiGameReveal';
+import { getReplayDurationMs, getGameDisplayState, resolveRealAt, isFinal, replayLengthMsFor } from './multiGameReveal';
 import { fetchLiveGameView } from '../../../services/multi/liveGameService';
 import { loadGame } from '../../../services/multi/gameQueries';
 import { fetchTrainingResult, type TrainingResultRow } from '../../../services/multi/trainingService';
@@ -60,6 +60,8 @@ import { pbpLogCategory, PBP_TEXT_COLOR, PBP_SUB_COLOR, PBP_SCORE_HIGHLIGHT, pbp
 
 const TOTAL_GAME_SECONDS  = 2880;
 const LIVE_POLL_MS        = 5000;
+const HOLD_BUTTON_FALLBACK_MS = 4000;   // 종료 문구가 안 뜬 경우 "경기 결과 보기" 버튼을 띄우는 대기 시간
+const DEV_END_LEAD_MS     = 30000;   // ?devLive=end — 종료 몇 ms 전부터 재생할지
 // [2026-09-01] ?section= 딥링크 검증용 — 6섹션 탭 배열(아래 렌더 안, ~2100줄 근방)의 id와
 // 동일한 값 목록. 그 배열은 JSX 안에서 렌더 시점에 만들어져 재사용이 번거로워 별도로 둠.
 const VALID_PBP_SECTIONS = ['box', 'insights', 'pbp', 'team', 'shotchart', 'rotation', 'onoff'] as const;
@@ -1851,9 +1853,24 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
     const devLive = devLiveParam != null && (isLeagueAdmin || import.meta.env.DEV);
     const devLiveFreezeSec = devLive && devLiveParam !== '1' && Number.isFinite(Number(devLiveParam)) ? Number(devLiveParam) : null;
     const devAnchorRef = useRef(Date.now());
-    const displayState: ReturnType<typeof getGameDisplayState> = devLive
+    // [2026-12-08] ?devLive=end → 종료 DEV_END_LEAD_MS 전부터 한 번만 재생하고 실제처럼 종료를 맞는다(종료 뒤 머무르기 확인용).
+    const devEnd = devLive && devLiveParam === 'end';
+    const devEndAnchorRef = useRef<number | null>(null);
+    if (devEnd && gameData && devEndAnchorRef.current == null) devEndAnchorRef.current = serverNow;
+    // 공개 상태(시각만으로 결정) — 데이터 조회·폴링은 이 값을 따른다.
+    const revealState: ReturnType<typeof getGameDisplayState> = devEnd
+        ? (devEndAnchorRef.current != null && serverNow >= devEndAnchorRef.current + DEV_END_LEAD_MS ? 'final' : 'live')
+        : devLive
         ? 'live'
         : getGameDisplayState({ scheduledAt: scheduledAt ?? undefined, played: gamePlayed, otPeriods: gameOtPeriods }, serverNow);
+    // [2026-12-08] 종료 뒤 머무르기 — 라이브로 보던 중에 경기가 끝나면 결과 화면으로 바로 바꾸지 않고 라이브 화면에 남긴다
+    // (마지막 폴링 뒤 최대 5초 분량은 종료 순간에야 도착해서, 화면까지 바뀌면 점수만 달라져 보였다).
+    // "경기 결과 보기"를 누르면 결과 화면. 다시 들어오거나 끝난 경기를 열면 지금처럼 바로 결과 화면이다.
+    const liveSeenRef = useRef<string | null>(null);
+    const [resultOpenedFor, setResultOpenedFor] = useState<string | null>(null);
+    if (revealState === 'live' && gameData && gameData.game_id === resolvedGameId) liveSeenRef.current = resolvedGameId;
+    const holdLive = revealState === 'final' && !!resolvedGameId && liveSeenRef.current === resolvedGameId && resultOpenedFor !== resolvedGameId;
+    const displayState: ReturnType<typeof getGameDisplayState> = holdLive ? 'live' : revealState;
 
     // [migration 2026-08-06] rooms.schedule 배열 fetch 대신 games 테이블 단일 row 조회.
     // game_pbp는 RLS로 정시 전 row가 숨겨지므로 scheduled 상태 판정에는 이 정보가 필요하다.
@@ -1925,7 +1942,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         // [Fix 2026-08-04] "시작 전 경기 보기 버튼을 누르면 무한 로딩" 버그 — scheduled일 때 이
         // effect가 아무것도 안 하고 return해서 isLoading(초기값 true)이 영원히 false로 안 내려갔음.
         // scheduled 화면(카운트다운)은 gameData가 필요 없으므로 여기서 명시적으로 로딩을 끝낸다.
-        if (displayState === 'scheduled') { setIsLoading(false); return; }
+        if (revealState === 'scheduled') { setIsLoading(false); return; }
         if (practice) {
             if (!practiceRow) return;
             const r = practiceRow.result;
@@ -2025,9 +2042,9 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         setIsLoading(true);
         load(true);
         // devLive(개발용 리플레이)는 종료 경기 전체 데이터를 한 번에 받으므로 폴링하지 않는다(폴링하면 이벤트가 중복 누적됨)
-        const timer = displayState === 'live' && !devLive ? setInterval(() => load(false), LIVE_POLL_MS) : null;
+        const timer = revealState === 'live' && !devLive ? setInterval(() => load(false), LIVE_POLL_MS) : null;
         return () => { cancelled = true; if (timer) clearInterval(timer); if (retryTimer) clearTimeout(retryTimer); };
-    }, [room?.id, resolvedGameId, displayState, session?.access_token, scheduledAt, retryTick, practice, practiceRow]);
+    }, [room?.id, resolvedGameId, revealState, session?.access_token, scheduledAt, retryTick, practice, practiceRow]);
 
     // ── live/final: 박스스코어(OVR/포지션/호버카드)에 쓸 실제 선수 능력치 조회 ──────
     // PlayerBoxScore엔 이름/포지션/스탯만 있고 OVR이 없어서, BoxScoreTable이 team.roster에서
@@ -2106,9 +2123,13 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         if (!gameData) return 0;
         if (!devLive) return new Date(gameData.game_start_time).getTime();
         const replayMs = getReplayDurationMs();
+        if (devEnd) return (devEndAnchorRef.current ?? serverNow) + DEV_END_LEAD_MS - replayLengthMsFor(gameOtPeriods);
         if (devLiveFreezeSec != null) return serverNow - (Math.min(devLiveFreezeSec, TOTAL_GAME_SECONDS) / TOTAL_GAME_SECONDS) * replayMs;
         return serverNow - ((serverNow - devAnchorRef.current) % replayMs);
-    }, [gameData, devLive, devLiveFreezeSec, serverNow]);
+    }, [gameData, devLive, devEnd, gameOtPeriods, devLiveFreezeSec, serverNow]);
+    // 라이브 필터 공용 경과 시간(ms). 종료 뒤 머무르는 중엔 전부 공개.
+    // [2026-12-08] 서버가 폴링 주기보다 긴 구간을 미리 내려주므로(liveGameView LIVE_LOOKAHEAD_MS) 받은 것 중 제시각이 된 것만 여기서 드러낸다.
+    const liveElapsedMs = holdLive ? Number.MAX_SAFE_INTEGER : serverNow - gameStartMs;
 
     // live가 아니면(final/레거시) 항상 전체를 표시 — reveal 상태가 단일 진실 소스이므로
     // game_start_time 기반 elapsed와 displayState 간 엣지케이스 불일치를 방지한다.
@@ -2122,8 +2143,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         if (!gameData) return [];
         const all = gameData?.events as PbpLog[];
         if (displayState !== 'live') return all;
-        const startMs = gameStartMs;
-        const elapsed = serverNow - startMs;
+        const elapsed = liveElapsedMs;
         const next = all.filter(e => {
             const replayMs = (toGameSeconds(e) / TOTAL_GAME_SECONDS) * getReplayDurationMs();
             return replayMs <= elapsed;
@@ -2132,15 +2152,14 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         if (prev.src === all && prev.out.length === next.length) return prev.out;
         visibleEventsRef.current = { src: all, out: next };
         return next;
-    }, [gameData, serverNow, displayState, gameStartMs]);
+    }, [gameData, liveElapsedMs, displayState]);
 
     const visibleShotsRef = useRef<{ src: ShotEvent[] | null; out: ShotEvent[] }>({ src: null, out: [] });
     const visibleShotEvents = useMemo<ShotEvent[]>(() => {
         if (!gameData) return [];
         const all = (gameData?.shot_events ?? []) as ShotEvent[];
         if (displayState !== 'live') return all;
-        const startMs = gameStartMs;
-        const elapsed = serverNow - startMs;
+        const elapsed = liveElapsedMs;
         const next = all.filter(s => {
             const secs    = shotGameSeconds(s.quarter, (s as any).gameClock ?? 0);   // [2026-10-26] 연장 5분 반영
             const replayMs = (secs / TOTAL_GAME_SECONDS) * getReplayDurationMs();
@@ -2150,7 +2169,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         if (prev.src === all && prev.out.length === next.length) return prev.out;
         visibleShotsRef.current = { src: all, out: next };
         return next;
-    }, [gameData, serverNow, displayState, gameStartMs]);
+    }, [gameData, liveElapsedMs, displayState]);
 
     // [Fix 2026-08-05] "최신 로그 행 배경 페이드" 인터랙션을 위해 각 로그에 visibleEvents 기준
     // 안정적인 원래 인덱스(idx)를 같이 들고 다닌다 — 새 로그가 계속 앞쪽(reverse 후 index 0)에
@@ -2330,23 +2349,36 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
     // ── 박스스코어 점진 공개 (live 구간) ────────────────────────────────────────
     const hasBoxTimeline = (gameData?.box_timeline?.length ?? 0) > 0;
 
+    // 라이브 화면에 넘기는 박스 틱 — 받은 것(선공개 구간 포함) 중 제시각이 된 것만. 개수가 같으면 같은 배열을 돌려준다.
+    const visibleTicksRef = useRef<{ src: BoxTick[] | null; out: BoxTick[] }>({ src: null, out: [] });
+    const visibleBoxTimeline = useMemo<BoxTick[] | undefined>(() => {
+        const all = gameData?.box_timeline;
+        if (!all || displayState !== 'live') return all;
+        const replayMs = getReplayDurationMs();
+        let n = 0;
+        while (n < all.length && (all[n].t / TOTAL_GAME_SECONDS) * replayMs <= liveElapsedMs) n++;
+        const prev = visibleTicksRef.current;
+        if (prev.src === all && prev.out.length === n) return prev.out;
+        const out = n === all.length ? all : all.slice(0, n);
+        visibleTicksRef.current = { src: all, out };
+        return out;
+    }, [gameData, liveElapsedMs, displayState]);
+
     const liveHomeBox = useMemo<PlayerBoxScore[]>(() => {
         if (!gameData || displayState !== 'live' || !hasBoxTimeline) return [];
-        const startMs = gameStartMs;
-        return buildLiveBox(gameData?.box_timeline ?? [], serverNow - startMs, gameData?.home_box ?? []);
-    }, [gameData, serverNow, displayState, hasBoxTimeline, gameStartMs]);
+        return buildLiveBox(gameData?.box_timeline ?? [], liveElapsedMs, gameData?.home_box ?? []);
+    }, [gameData, liveElapsedMs, displayState, hasBoxTimeline]);
 
     const liveAwayBox = useMemo<PlayerBoxScore[]>(() => {
         if (!gameData || displayState !== 'live' || !hasBoxTimeline) return [];
-        const startMs = gameStartMs;
-        return buildLiveBox(gameData?.box_timeline ?? [], serverNow - startMs, gameData?.away_box ?? []);
-    }, [gameData, serverNow, displayState, hasBoxTimeline, gameStartMs]);
+        return buildLiveBox(gameData?.box_timeline ?? [], liveElapsedMs, gameData?.away_box ?? []);
+    }, [gameData, liveElapsedMs, displayState, hasBoxTimeline]);
 
     // [2026-11-05] 팀 미스크 득점 4종(POTV/FBPS/PITP/SPTS) — 라이브는 박스 틱 m을 리플레이 시점까지 누적(스포일러 없음). 틱에 m이 없는 구버전 경기는 null(행 숨김).
     const liveMisc = useMemo(() => {
         if (!gameData || displayState !== 'live') return null;
-        return buildLiveMisc(gameData.box_timeline ?? [], serverNow - gameStartMs);
-    }, [gameData, serverNow, displayState, gameStartMs]);
+        return buildLiveMisc(gameData.box_timeline ?? [], liveElapsedMs);
+    }, [gameData, liveElapsedMs, displayState]);
 
     // 종료 화면 팀 기록 탭용 최종값 — 틱 m이 있으면 전체 합, 없는 구버전은 저장된 team_misc. 둘 다 없으면 null(4행 숨김).
     // 서버 응답(final)에 team_misc가 없을 때(서버 배포 전·구버전 응답)는 game_pbp에서 team_misc 한 컬럼만 직접 조회 — RLS가 공개(+지연) 뒤 멤버에게 허용.
@@ -2377,13 +2409,12 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
     const dbConditions = useMultiPlayerConditions(conditionIds);
     const liveStatFlashes = useMemo(() => {
         if (!gameData || displayState !== 'live' || !hasBoxTimeline) return undefined;
-        return liveStatFlashesAt(gameData.box_timeline ?? [], serverNow - gameStartMs);
-    }, [gameData, serverNow, displayState, hasBoxTimeline, gameStartMs]);
+        return liveStatFlashesAt(gameData.box_timeline ?? [], liveElapsedMs);
+    }, [gameData, liveElapsedMs, displayState, hasBoxTimeline]);
     const liveConditions = useMemo(() => {
         if (!gameData || displayState !== 'live' || !hasBoxTimeline) return null;
-        const startMs = gameStartMs;
-        return liveConditionsAt(gameData.box_timeline ?? [], serverNow - startMs);
-    }, [gameData, serverNow, displayState, hasBoxTimeline, gameStartMs]);
+        return liveConditionsAt(gameData.box_timeline ?? [], liveElapsedMs);
+    }, [gameData, liveElapsedMs, displayState, hasBoxTimeline]);
     const finalConditions = useMemo(() => {
         if (displayState !== 'final' || !gameData) return null;
         return new Map<string, number | null>(
@@ -2485,12 +2516,28 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
         return () => clearTimeout(t);
     }, [activeJumbotron]);
 
+    // [2026-12-08] "경기 결과 보기" 버튼 — 종료 뒤 머무르는 중, 전광판의 경기 종료 문구가 지나가고 쿼터별 득점표가 돌아온 순간부터 표시.
+    // 종료 문구가 이미 지나간 뒤 머무르기에 들어온 경우(문구가 다시 안 뜸)는 HOLD_BUTTON_FALLBACK_MS 뒤에 표시.
+    const [resultButtonFor, setResultButtonFor] = useState<string | null>(null);
+    const holdJumbotronSeenRef = useRef(false);
+    useEffect(() => {
+        if (!holdLive) { holdJumbotronSeenRef.current = false; return; }
+        if (activeJumbotron) { holdJumbotronSeenRef.current = true; return; }
+        if (holdJumbotronSeenRef.current && jumbotronQueue.length === 0) setResultButtonFor(resolvedGameId ?? null);
+    }, [holdLive, activeJumbotron, jumbotronQueue, resolvedGameId]);
+    useEffect(() => {
+        if (!holdLive) return;
+        const t = setTimeout(() => { if (!holdJumbotronSeenRef.current) setResultButtonFor(resolvedGameId ?? null); }, HOLD_BUTTON_FALLBACK_MS);
+        return () => clearTimeout(t);
+    }, [holdLive, resolvedGameId]);
+    const showResultButton = holdLive && !activeJumbotron && !!resolvedGameId && resultButtonFor === resolvedGameId;
+
     // 현재 코트 위 선수(양 팀 합산) — 박스스코어 행 하이라이트용
     const onCourtIds = useMemo<Set<string>>(() => {
-        if (!gameData || displayState !== 'live' || !hasBoxTimeline) return new Set();
-        const startMs = gameStartMs;
-        return getOnCourtIds(gameData?.box_timeline ?? [], serverNow - startMs);
-    }, [gameData, serverNow, displayState, hasBoxTimeline, gameStartMs]);
+        // 종료 뒤 머무르는 중엔 코트 위 강조를 끈다
+        if (!gameData || displayState !== 'live' || holdLive || !hasBoxTimeline) return new Set();
+        return getOnCourtIds(gameData?.box_timeline ?? [], liveElapsedMs);
+    }, [gameData, liveElapsedMs, displayState, holdLive, hasBoxTimeline]);
 
     const currentScore = useMemo(() => {
         const last = [...visibleEvents].reverse().find(e => e.homeScore != null);
@@ -2500,13 +2547,14 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
     // 스코어링 런 — 마지막으로 공개된 득점 이벤트에 찍힌 런 상태를 그대로 표시.
     // 저장 당시 시뮬레이션이 실시간으로 판정한 값이라 싱글플레이어 라이브 화면과 동일한 정의를 따른다.
     const activeRun = useMemo(() => {
+        if (holdLive) return null;   // 종료 뒤엔 런 표시 없음
         const lastScore = [...visibleEvents].reverse().find(e => e.type === 'score' || e.type === 'freethrow');
         if (!lastScore?.runTeamId) return null;
         const isHomeRunning = lastScore.runTeamId === gameData?.home_team_id;
         const teamPts = (isHomeRunning ? lastScore.runHomePts : lastScore.runAwayPts) ?? 0;
         const oppPts  = (isHomeRunning ? lastScore.runAwayPts : lastScore.runHomePts) ?? 0;
         return { teamId: lastScore.runTeamId, teamPts, oppPts };
-    }, [visibleEvents, gameData?.home_team_id]);
+    }, [visibleEvents, gameData?.home_team_id, holdLive]);
 
     const currentQuarter = visibleEvents.length > 0 ? normalizePeriod(visibleEvents[visibleEvents.length - 1].quarter, otVisible) : 1;
 
@@ -2560,8 +2608,12 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
     // 라이브 인사이트 패널용 — maxQuarter는 항상 최종 경기 기준이라 연장전 여부가 스포일러가 됨.
     // 지금까지 공개된 로그 기준(maxSelectableQ)으로 대체(최소 4쿼터는 보장).
     const liveMaxQuarter       = Math.max(maxSelectableQ, 4);
-    const quarterLabel         = isLive ? periodShortLabel(currentQuarter, otVisible) : 'Final';
-    const currentTimeRemaining = visibleEvents.length > 0 ? visibleEvents[visibleEvents.length - 1].timeRemaining : '';
+    const quarterLabel         = isLive && !holdLive ? periodShortLabel(currentQuarter, otVisible) : 'Final';
+    const currentTimeRemaining = !holdLive && visibleEvents.length > 0 ? visibleEvents[visibleEvents.length - 1].timeRemaining : '';
+    // [2026-12-08] 게임클락 1분 미만(각 쿼터·연장 공통)이면 빨간색 — timeRemaining은 "분:초" 문자열
+    const clockUnderMinute = /^0?0:/.test(currentTimeRemaining);
+    const clockColor = clockUnderMinute ? 'text-red-500' : 'text-slate-300';
+    const openResult = () => setResultOpenedFor(resolvedGameId ?? null);
 
     // 결과 화면(6섹션 통합 페이지) 스크롤스파이 — 뷰포트 상단 30% 안에 처음 걸리는 섹션을 active로 표시.
     // showBox(경기 종료) 상태에서만 의미가 있지만, 훅은 早리턴 이전에서 무조건 호출해야 하므로 여기 둠.
@@ -3002,10 +3054,11 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                                     {currentTimeRemaining && (
                                         <>
                                             <span className="text-slate-600 text-xl leading-none font-light">|</span>
-                                            <span className="text-xl font-black tabular-nums text-slate-300 leading-none">{currentTimeRemaining}</span>
+                                            <span className={`text-xl font-black tabular-nums leading-none ${clockColor}`}>{currentTimeRemaining}</span>
                                         </>
                                     )}
                                 </span>
+                                {showResultButton && <Button variant="success" size="xs" onClick={openResult}>경기 결과 보기</Button>}
                                 {activeRun && (
                                     <span className="text-xs font-bold text-white whitespace-nowrap">
                                         🔥 {(activeRun.teamId === gameData?.home_team_id ? homeAbbr : awayAbbr)}{' '}
@@ -3159,10 +3212,11 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                                             {isLive && currentTimeRemaining && (
                                                 <>
                                                     <span className="text-slate-600 text-3xl leading-none font-light">|</span>
-                                                    <span className="text-3xl font-black tabular-nums text-slate-300 leading-none">{currentTimeRemaining}</span>
+                                                    <span className={`text-3xl font-black tabular-nums leading-none ${clockColor}`}>{currentTimeRemaining}</span>
                                                 </>
                                             )}
                                         </div>
+                                        {showResultButton && <Button variant="success" size="sm" onClick={openResult}>경기 결과 보기</Button>}
                                         {!showBox && isLive && activeRun && (
                                             <span className="text-base font-bold text-white whitespace-nowrap">
                                                 🔥 {(activeRun.teamId === gameData?.home_team_id ? homeAbbr : awayAbbr)}{' '}
@@ -3264,7 +3318,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                     bgClassName="bg-slate-900"
                     rightSlot={devLive && !isPhone ? (
                         <span className="text-xs font-bold text-amber-400 ko-normal" title="URL ?devLive 파라미터로 켜진 개발용 리플레이 — 실제 중계가 아닙니다">
-                            DEV 리플레이{devLiveFreezeSec != null ? ` · ${devLiveFreezeSec}초 정지` : ' · 반복'}
+                            DEV 리플레이{devEnd ? ' · 종료 직전' : devLiveFreezeSec != null ? ` · ${devLiveFreezeSec}초 정지` : ' · 반복'}
                         </span>
                     ) : undefined}
                 />
@@ -3419,7 +3473,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                                     awayColor={awayColor}
                                     homeAbbr={homeAbbr}
                                     awayAbbr={awayAbbr}
-                                    boxTimeline={gameData?.box_timeline}
+                                    boxTimeline={visibleBoxTimeline}
                                     homeBox={gameData?.home_box ?? []}
                                     awayBox={gameData?.away_box ?? []}
                                 />
