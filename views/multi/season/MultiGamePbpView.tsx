@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { Spinner } from '../../../components/common/Spinner';
 import { TeamHover } from '../../../components/common/TeamHover';
 import { InlineNotice } from '../../../components/common/InlineNotice';
@@ -670,6 +670,22 @@ const LIVE_TABS: { id: LiveTab; label: string }[] = [
 
 // 게임 센터 3열 카드 컨테이너 — 공용 Table card 변형(components/common/Table.tsx)과 같은 토큰
 const LIVE_CARD = 'bg-slate-900 border border-slate-800 rounded-xl shadow-lg overflow-hidden';
+
+// [2026-12-08] 라이브코멘터리 문장 — 박스 높이는 고정이라, 기본 크기(데스크톱 18 · 폰 14)로 두 줄을 넘칠 때만
+// 한 단계 작은 글자(16 · 12)로 바꿔 세 줄까지 담는다. 그래도 넘치면 세 번째 줄 끝에서 말줄임.
+// 넘침은 그린 뒤 실제 높이로 판정(글자 수 어림이 아니라) — 문장이 바뀌면 다시 기본 크기부터 잰다.
+const LiveCommentaryText: React.FC<{ text: string; phone: boolean }> = ({ text, phone }) => {
+    const ref = useRef<HTMLSpanElement>(null);
+    const [smallFor, setSmallFor] = useState<string | null>(null);
+    const small = smallFor === text;
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el || small) return;
+        if (el.scrollHeight > el.clientHeight + 1) setSmallFor(text);
+    }, [text, small]);
+    const size = small ? (phone ? 'text-xs line-clamp-3' : 'text-base line-clamp-3') : (phone ? 'text-sm line-clamp-2' : 'text-lg line-clamp-2');
+    return <span ref={ref} className={`${size} font-bold leading-snug ko-normal`}>{text}</span>;
+};
 
 // ─── PlayerBoxPanel ───────────────────────────────────────────────────────────
 // [Fix 2026-08-05] 박스스코어 테이블(components/common/Table.tsx / BoxScoreTable.tsx) 디자인
@@ -3019,7 +3035,7 @@ const MultiGamePbpView: React.FC<{ practice?: boolean }> = ({ practice = false }
                     // 팀 색 위에 위→아래 밝음→어두움 그라데이션(주황 CTA 버튼과 같은 방향)
                     style={{ backgroundColor: bg, backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,0.16), rgba(0,0,0,0.22))', color: getReadableTextColor(bg) }}
                 >
-                    <span className={`${phone ? 'text-sm' : 'text-lg'} font-bold leading-snug line-clamp-2 ko-normal`}>{gameEndText ?? timeoutTexts.get(log) ?? flowTexts.get(log) ?? pbpDisplayText(log.text)}</span>
+                    <LiveCommentaryText text={gameEndText ?? timeoutTexts.get(log) ?? flowTexts.get(log) ?? pbpDisplayText(log.text)} phone={phone} />
                 </div>
             </div>
         );
