@@ -130,7 +130,7 @@ const AdminSuspiciousAccountsPage: React.FC = () => {
                                 <TH>계정 2</TH>
                                 <TH>같은 리그</TH>
                                 <TH>브라우저 정보</TH>
-                                <TH className="text-right">겹친 주소</TH>
+                                <TH>겹친 주소</TH>
                                 <TH>처음 감지</TH>
                                 <TH>최근 감지</TH>
                                 <TH>메모</TH>
@@ -153,7 +153,11 @@ const AdminSuspiciousAccountsPage: React.FC = () => {
                                         <td className={`px-3 py-2.5 whitespace-nowrap ${c.same_device ? 'text-amber-300 font-bold' : 'text-slate-400'}`}>
                                             {c.same_device ? '일치' : c.device_a && c.device_b ? '다름' : '—'}
                                         </td>
-                                        <td className="px-3 py-2.5 text-slate-400 tabular-nums whitespace-nowrap text-right">{c.shared_ip_count}개</td>
+                                        <td className="px-3 py-2.5 text-slate-400 tabular-nums whitespace-nowrap">
+                                            {(c.shared_ips ?? []).length === 0
+                                                ? `${c.shared_ip_count}개`
+                                                : c.shared_ips.map(ip => <p key={ip}>{ip}</p>)}
+                                        </td>
                                         <td className="px-3 py-2.5 text-slate-500 tabular-nums whitespace-nowrap">{fmtDate(c.first_detected_at)}</td>
                                         <td className="px-3 py-2.5 text-slate-500 tabular-nums whitespace-nowrap">{fmtDate(c.last_detected_at)}</td>
                                         <td className="px-3 py-2.5 text-slate-400 ko-normal max-w-[200px]">{c.note || '—'}</td>

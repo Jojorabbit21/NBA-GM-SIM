@@ -156,6 +156,8 @@ export interface AdminSuspiciousCase {
     device_b: string | null;
     /** 브라우저 정보 문자열이 완전히 같음 — 흔한 조합이라 단서일 뿐 증거는 아님 */
     same_device: boolean;
+    /** 두 계정이 함께 쓴 접속 주소(최근순) */
+    shared_ips: string[];
 }
 
 /** status = null 이면 전체 */

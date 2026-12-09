@@ -305,7 +305,8 @@ RETURNS TABLE (
   user_b uuid, email_b text, nickname_b text, banned_b boolean,
   first_detected_at timestamptz, last_detected_at timestamptz,
   note text, resolved_at timestamptz,
-  device_a text, device_b text, same_device boolean
+  device_a text, device_b text, same_device boolean,
+  shared_ips text[]
 )
 LANGUAGE plpgsql
 STABLE
@@ -323,7 +324,12 @@ BEGIN
          c.user_b, pb.email, pb.nickname,
          EXISTS (SELECT 1 FROM banned_users b WHERE b.user_id = c.user_b AND b.lifted_at IS NULL),
          c.first_detected_at, c.last_detected_at, c.note, c.resolved_at,
-         ua_label(d.ua_a), ua_label(d.ua_b), coalesce(d.ua_a = d.ua_b, false)
+         ua_label(d.ua_a), ua_label(d.ua_b), coalesce(d.ua_a = d.ua_b, false),
+         ARRAY(SELECT CASE WHEN family(x.ip_key) = 6 THEN text(x.ip_key) ELSE host(x.ip_key) END
+               FROM account_ip_log x
+               JOIN account_ip_log y ON y.ip_key = x.ip_key AND y.user_id = c.user_b
+               WHERE x.user_id = c.user_a
+               ORDER BY greatest(x.last_seen, y.last_seen) DESC)
   FROM suspicious_account_cases c
   LEFT JOIN profiles pa ON pa.id = c.user_a
   LEFT JOIN profiles pb ON pb.id = c.user_b
