@@ -195,7 +195,7 @@ export function useCurrentLeague(): CurrentLeagueState {
             !!r && typeof r === 'object'
             && typeof (r as RoomMemberRow).user_id === 'string'
             && (r as RoomMemberRow).room_id === roomId
-            && 'tactics' in (r as object) && 'joined_at' in (r as object);
+            && 'team_id' in (r as object) && 'joined_at' in (r as object);
 
         const channel = supabase
             .channel(`room-members-${roomId}`)
@@ -210,8 +210,9 @@ export function useCurrentLeague(): CurrentLeagueState {
                         setMembers(prev => prev.filter(m => m.user_id !== oldUserId));
                         return;
                     }
-                    const row = payload.new;
-                    if (!isCompleteRow(row)) { void refetchMembers(); return; }
+                    if (!isCompleteRow(payload.new)) { void refetchMembers(); return; }
+                    // [2026-12-09] 다른 팀 전술·뎁스차트는 상태에 담지 않는다(컬럼 권한 회수 뒤에는 payload에도 안 온다)
+                    const { tactics: _t, depth_chart: _d, ai_gm_personality: _p, ai_gm_sliders: _s, ...row } = payload.new as RoomMemberRow & Record<string, unknown>;
                     setMembers(prev => {
                         const idx = prev.findIndex(m => m.user_id === row.user_id);
                         if (idx < 0) return [...prev, row];

@@ -338,6 +338,8 @@ export interface RoomRow {
     updated_at: string;
 }
 
+/** [2026-12-09] 방 멤버의 공개 컬럼만 — 전술·뎁스차트는 본인·리그 관리자만 읽는다(RoomMemberWithTactics).
+ *  다른 팀의 tactics/depth_chart 는 브라우저로 내려오지 않아야 한다. 여기에 비공개 컬럼을 다시 넣지 말 것. */
 export interface RoomMemberRow {
     room_id: string;
     user_id: string;
@@ -347,16 +349,30 @@ export interface RoomMemberRow {
     team_color_primary: string | null;
     team_color_secondary: string | null;
     team_color_text: string | null;
-    tactics: unknown | null;
-    depth_chart: unknown | null;
     /** [2026-10-18] 활성 전술 프리셋 슬롯(1~3), null = 선택된 프리셋 없음 */
     depth_preset_slot: number | null;
     team_preset_slot: number | null;
     is_ai: boolean;
-    ai_gm_personality: string | null;
-    ai_gm_sliders: unknown | null;
     joined_at: string;
 }
+
+/** 본인 행 또는 리그 관리자가 보는 행 — RPC get_room_member_tactics 가 허용한 행만 값이 채워진다 */
+export interface RoomMemberWithTactics extends RoomMemberRow {
+    tactics: unknown | null;
+    depth_chart: unknown | null;
+}
+
+const ROOM_MEMBER_PUBLIC_COLS =
+    'room_id, user_id, team_id, team_name, team_abbr, team_color_primary, team_color_secondary, team_color_text, depth_preset_slot, team_preset_slot, is_ai, joined_at';
+
+interface RoomMemberTacticsRow { user_id: string; tactics: unknown | null; depth_chart: unknown | null }
+
+/** 호출자가 읽을 수 있는 전술·뎁스차트 — 일반 참가자는 본인 행 1개, 리그 관리자는 방 전체 */
+const loadRoomMemberTactics = async (roomId: string): Promise<Map<string, RoomMemberTacticsRow>> => {
+    const { data, error } = await supabase.rpc('get_room_member_tactics', { p_room_id: roomId });
+    if (error) { console.error('[loadRoomMemberTactics]', error.message); return new Map(); }
+    return new Map(((data ?? []) as RoomMemberTacticsRow[]).map(r => [r.user_id, r]));
+};
 
 export const loadRoomByLeague = async (leagueId: string): Promise<RoomRow | null> => {
     const { data, error } = await supabase
@@ -373,26 +389,41 @@ export const loadRoomByLeague = async (leagueId: string): Promise<RoomRow | null
 export const listRoomMembers = async (roomId: string): Promise<RoomMemberRow[]> => {
     const { data, error } = await supabase
         .from('room_members')
-        .select('*')
+        .select(ROOM_MEMBER_PUBLIC_COLS)
         .eq('room_id', roomId);
 
     if (error) { console.error('[listRoomMembers]', error.message); return []; }
     return data ?? [];
 };
 
+/** 세션 설정 "팀 전술" 탭(리그 관리자) 전용 — 관리자가 아니면 본인 행만 전술이 채워진다 */
+export const listRoomMembersWithTactics = async (roomId: string): Promise<RoomMemberWithTactics[]> => {
+    const [rows, tacticsByUser] = await Promise.all([listRoomMembers(roomId), loadRoomMemberTactics(roomId)]);
+    return rows.map(m => ({
+        ...m,
+        tactics:     tacticsByUser.get(m.user_id)?.tactics     ?? null,
+        depth_chart: tacticsByUser.get(m.user_id)?.depth_chart ?? null,
+    }));
+};
+
 export const loadRoomMember = async (
     roomId: string,
     userId: string
-): Promise<RoomMemberRow | null> => {
-    const { data, error } = await supabase
-        .from('room_members')
-        .select('*')
-        .eq('room_id', roomId)
-        .eq('user_id', userId)
-        .maybeSingle();
+): Promise<RoomMemberWithTactics | null> => {
+    const [rowRes, tacticsByUser] = await Promise.all([
+        supabase
+            .from('room_members')
+            .select(ROOM_MEMBER_PUBLIC_COLS)
+            .eq('room_id', roomId)
+            .eq('user_id', userId)
+            .maybeSingle(),
+        loadRoomMemberTactics(roomId),
+    ]);
 
-    if (error) { console.error('[loadRoomMember]', error.message); return null; }
-    return data;
+    if (rowRes.error) { console.error('[loadRoomMember]', rowRes.error.message); return null; }
+    if (!rowRes.data) return null;
+    const mine = tacticsByUser.get(userId);
+    return { ...rowRes.data, tactics: mine?.tactics ?? null, depth_chart: mine?.depth_chart ?? null };
 };
 
 // 유저가 현재 참가 중인 활성 방 목록

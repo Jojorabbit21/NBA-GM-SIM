@@ -17,8 +17,8 @@ import { Button } from '../../../../components/common/Button';
 import { Spinner } from '../../../../components/common/Spinner';
 import { TableEmptyRow } from '../../../../components/common/EmptyState';
 import { RefreshCw, ClipboardList, Pencil, Save, Check, X } from 'lucide-react';
-import type { LeagueTeamRow, RoomRow, RoomMemberRow } from '../../../../services/multi/roomQueries';
-import { listRoomMembers } from '../../../../services/multi/roomQueries';
+import type { LeagueTeamRow, RoomRow, RoomMemberWithTactics } from '../../../../services/multi/roomQueries';
+import { listRoomMembersWithTactics } from '../../../../services/multi/roomQueries';
 import { adminSaveMemberTactics } from '../../../../services/multi/roomPersistence';
 import { fetchMetaPlayersByRosterIds } from '../../../../services/multi/instancePlayers';
 import { mapRawPlayerToRuntimePlayer } from '../../../../services/dataMapper';
@@ -98,7 +98,7 @@ export const TeamTacticsTab: React.FC<Props> = ({ room, leagueTeams }) => {
     const { league } = useLeagueContext();
     const useCustomOverrides = shouldUseCustomOverrides(league);
 
-    const [members, setMembers]   = useState<RoomMemberRow[]>([]);
+    const [members, setMembers]   = useState<RoomMemberWithTactics[]>([]);
     const [players, setPlayers]   = useState<Map<string, PlayerLite>>(new Map());
     const [loading, setLoading]   = useState(false);
     const [selected, setSelected] = useState<string>('');  // room_members.user_id
@@ -125,7 +125,7 @@ export const TeamTacticsTab: React.FC<Props> = ({ room, leagueTeams }) => {
         leagueTeams.forEach(t => { m.set(t.team_slug, t); m.set(t.id, t); });
         return m;
     }, [leagueTeams]);
-    const memberTeam = useCallback((m: RoomMemberRow | null): LeagueTeamRow | null => (m?.team_id ? teamByKey.get(m.team_id) ?? null : null), [teamByKey]);
+    const memberTeam = useCallback((m: RoomMemberWithTactics | null): LeagueTeamRow | null => (m?.team_id ? teamByKey.get(m.team_id) ?? null : null), [teamByKey]);
 
     useEffect(() => {
         if (!room?.id) return;
@@ -133,7 +133,7 @@ export const TeamTacticsTab: React.FC<Props> = ({ room, leagueTeams }) => {
         (async () => {
             setLoading(true);
             try {
-                const rows = await listRoomMembers(room.id);
+                const rows = await listRoomMembersWithTactics(room.id);
                 // 뎁스차트·전술에 등장하는 모든 선수 id → 이름/포지션 (인스턴스 룸도 해석됨)
                 const ids = new Set<string>();
                 rows.forEach(m => {
