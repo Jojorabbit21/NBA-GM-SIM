@@ -14,6 +14,8 @@ export const LEGAL_CONTACT_EMAIL_EN = '(email to be announced)';
 export const LEGAL_OPERATOR_NAME_EN = `${APP_NAME} Operator`;
 /** 문서 시행일 — 본문 변경 시 함께 갱신 */
 export const LEGAL_LAST_UPDATED = '2026-11-09';
+/** 개인정보 처리방침 시행일 — 약관과 따로 개정될 수 있어 분리(2026-12-09: 접속 기록 보관 기간·부정 이용 탐지·이용 제한 정보 명시) */
+export const PRIVACY_POLICY_LAST_UPDATED = '2026-12-09';
 
 export const ABOUT_TITLE = "서비스 소개";
 export const TERMS_OF_SERVICE_TITLE = "서비스 이용약관";
@@ -132,7 +134,7 @@ export const TERMS_OF_SERVICE_CONTENT = `
 `;
 
 export const PRIVACY_POLICY_CONTENT = `
-시행일: ${LEGAL_LAST_UPDATED}
+시행일: ${PRIVACY_POLICY_LAST_UPDATED}
 
 ${LEGAL_OPERATOR_NAME}(이하 "운영자")은 ${APP_FULL_NAME}(이하 "서비스") 이용자의 개인정보를 「개인정보 보호법」 등 관련 법령에 따라 보호하며, 다음과 같이 처리합니다.
 
@@ -146,11 +148,17 @@ ${LEGAL_OPERATOR_NAME}(이하 "운영자")은 ${APP_FULL_NAME}(이하 "서비스
    - 회원 식별, 로그인, 계정 관리
    - 리그 참가·진행, 시뮬레이션 결과 저장과 표시, 통산 기록 제공
    - BP 지급·정산, 상점 구매 처리
-   - 리그 채팅과 알림 제공, 부정 이용 방지, 민원 처리
+   - 리그 채팅과 알림 제공, 민원 처리
+   - 부정 이용 방지: 한 사람이 여러 계정을 쓰는 행위 등을 찾기 위해 계정별 접속 IP 주소와 브라우저·기기 정보를 기록하고 서로 대조합니다. 대조 결과는 운영자가 확인한 뒤 조치 여부를 판단합니다.
+   - 이용 제한의 집행: 이용약관을 위반한 계정의 정지, 해당 이메일 주소의 재가입 제한, 접속 IP 주소의 차단
    - 서비스 안정성·성능 개선(오류 분석, 페이지 성능 측정)
 
 3. 개인정보의 보유 및 이용 기간
    - 회원 정보: 계정 삭제 요청 시까지. 삭제 요청 후 30일간 보관(부정 이용 방지, 복구 요청 대응)한 뒤 파기합니다.
+   - 접속 기록(IP 주소, 브라우저·기기 정보, 접속 일시): 로그인 상태가 유지되는 동안, 그리고 마지막 접속일부터 90일간 보관한 뒤 파기합니다.
+   - 이용 정지된 계정의 이메일 주소와 정지 사유: 재가입 방지를 위해 정지가 해제될 때까지 보관합니다. 계정이 삭제된 뒤에도 같습니다.
+   - 차단된 접속 IP 주소와 차단 사유: 차단이 해제될 때까지 보관합니다.
+   - 부정 이용 검토 기록(검토 대상 계정과 처리 결과): 서비스 운영 기간 동안 보관하며, 계정이 삭제되면 그 계정을 알아볼 수 없는 상태로 남습니다.
    - 리그 기록·통산 기록: 리그 결과의 일관성을 위해 계정 삭제 후에도 닉네임을 익명 처리한 상태로 보존될 수 있습니다.
    - 관련 법령에 따라 보존이 필요한 정보는 해당 법령이 정한 기간 동안 보관합니다.
 
@@ -308,7 +316,7 @@ These Terms take effect on ${LEGAL_LAST_UPDATED}. The Korean version prevails in
 `;
 
 export const PRIVACY_POLICY_CONTENT_EN = `
-Effective date: ${LEGAL_LAST_UPDATED}
+Effective date: ${PRIVACY_POLICY_LAST_UPDATED}
 
 ${LEGAL_OPERATOR_NAME_EN} (the "Operator") protects the personal information of users of ${APP_FULL_NAME} (the "Service") in accordance with the Personal Information Protection Act of the Republic of Korea and other applicable laws, and processes it as follows.
 
@@ -322,11 +330,17 @@ ${LEGAL_OPERATOR_NAME_EN} (the "Operator") protects the personal information of 
    - Identifying members, login and account management
    - League participation and progress, storing and displaying simulation results, providing career records
    - Granting and settling BP, processing shop purchases
-   - Providing league chat and notifications, preventing abuse, handling inquiries
+   - Providing league chat and notifications, handling inquiries
+   - Preventing abuse: to detect conduct such as one person using several accounts, we record each account's access IP address and browser and device information and compare them across accounts. The Operator reviews the results before deciding whether to take action.
+   - Enforcing restrictions: suspending accounts that violate the Terms of Service, restricting re-registration with the same email address, and blocking access IP addresses
    - Improving stability and performance of the Service (error analysis, page performance measurement)
 
 3. Retention period
    - Member information: until an account deletion request. After the request, data is retained for 30 days (to prevent abuse and handle restoration requests) and then destroyed.
+   - Access records (IP address, browser and device information, access timestamps): while you remain signed in, and for 90 days after your last access, after which they are destroyed.
+   - Email address of a suspended account and the reason for suspension: retained until the suspension is lifted, in order to prevent re-registration. This applies even after the account is deleted.
+   - Blocked access IP addresses and the reason for blocking: retained until the block is lifted.
+   - Abuse review records (the accounts reviewed and the outcome): retained while the Service operates; once an account is deleted, the record no longer identifies that account.
    - League and career records: to keep league results consistent, they may be retained with the nickname anonymized even after account deletion.
    - Information that must be retained under applicable law is kept for the period prescribed by that law.
 

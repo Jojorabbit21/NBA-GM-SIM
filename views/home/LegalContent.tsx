@@ -193,7 +193,7 @@ export const LegalContent: React.FC<{
                             <p className="mt-2 text-xs text-slate-400 tabular-nums">
                                 {ui.effective} {effective ?? LEGAL_LAST_UPDATED}
                                 <span className="mx-2 text-slate-600">|</span>
-                                {ui.updated} {LEGAL_LAST_UPDATED}
+                                {ui.updated} {effective ?? LEGAL_LAST_UPDATED}
                             </p>
                         )}
                     </header>
