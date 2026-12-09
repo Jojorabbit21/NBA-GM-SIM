@@ -28,15 +28,15 @@ $function$;
 REVOKE ALL ON FUNCTION public.get_room_member_tactics(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_room_member_tactics(uuid) TO authenticated, service_role;
 
--- ───────────────────────── 2단계: 컬럼 권한 회수 ─────────────────────────
+-- ───────────────────────── 2단계: 컬럼 권한 회수 (2026-12-09 라이브 적용) ─────────────────────────
 -- 테이블 단위 SELECT 를 거두고 공개 컬럼만 다시 준다. tactics, depth_chart, ai_gm_personality, ai_gm_sliders 제외.
 -- Realtime(postgres_changes)도 SELECT 권한이 없는 컬럼은 payload 에서 뺀다.
 --
--- REVOKE SELECT ON public.room_members FROM anon, authenticated;
--- GRANT SELECT (room_id, user_id, team_id, team_name, team_abbr,
---               team_color_primary, team_color_secondary, team_color_text,
---               depth_preset_slot, team_preset_slot, is_ai, joined_at)
---     ON public.room_members TO anon, authenticated;
+REVOKE SELECT ON public.room_members FROM anon, authenticated;
+GRANT SELECT (room_id, user_id, team_id, team_name, team_abbr,
+              team_color_primary, team_color_secondary, team_color_text,
+              depth_preset_slot, team_preset_slot, is_ai, joined_at)
+    ON public.room_members TO anon, authenticated;
 
 -- ───────────────────────── 롤백 ─────────────────────────
 -- GRANT SELECT ON public.room_members TO anon, authenticated;
