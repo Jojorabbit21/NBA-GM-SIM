@@ -3,11 +3,15 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { Loader2, Save, Trash2, CheckCircle2, RotateCcw } from 'lucide-react';
 import {
     adminListUsers, adminUpdateUser, adminDeleteUser,
+    adminListBans, adminBanUser, adminUnbanUser, type AdminBanRow, type AdminBanResult,
+    adminListSuspiciousCases, type AdminSuspiciousCase,
+    adminListUserIps, adminBanIp, type AdminUserIpRow,
     adminGetUserHistory, adminUpdateLeagueHistory, adminUpdateTournamentHistory,
     adminDeleteLeagueHistory, adminDeleteTournamentHistory, adminResetUserHistory,
     type AdminUserRow, type AdminUserEditableFields,
     type AdminLeagueHistoryRow, type AdminTournamentHistoryRow,
 } from '../services/admin/userAdminService';
+import { RISK_LABEL, RISK_COLOR, STATUS_LABEL, sharedRoomLines } from './AdminSuspiciousAccountsPage';
 import { AdminUserPointsSection } from '../components/admin/AdminUserPointsSection';
 
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
@@ -52,6 +56,21 @@ const AdminUserDetailPage: React.FC = () => {
     const [saving,   setSaving]   = useState(false);
     const [saveErr,  setSaveErr]  = useState<string | null>(null);
     const [saveOk,   setSaveOk]   = useState(false);
+
+    // [2026-12-09] 영구 정지 — ban = 현재 정지 기록(없으면 null), banResult = 방금 정지한 결과(팀 처리 내역)
+    const [ban,        setBan]        = useState<AdminBanRow | null>(null);
+    const [banConfirm, setBanConfirm] = useState(false);
+    const [banReason,  setBanReason]  = useState('');
+    const [banBusy,    setBanBusy]    = useState(false);
+    const [banErr,     setBanErr]     = useState<string | null>(null);
+    const [banResult,  setBanResult]  = useState<AdminBanResult | null>(null);
+    // [2026-12-09] 같은 접속 주소를 쓴 다른 계정(의심 계정 대기열에서 이 사용자가 낀 건)
+    const [overlaps,   setOverlaps]   = useState<AdminSuspiciousCase[]>([]);
+    // [2026-12-09] 이 계정이 최근 90일 안에 쓴 접속 주소 — ipTarget = 차단 확인 중인 주소
+    const [userIps,    setUserIps]    = useState<AdminUserIpRow[]>([]);
+    const [ipTarget,   setIpTarget]   = useState<string | null>(null);
+    const [ipBusy,     setIpBusy]     = useState(false);
+    const [ipErr,      setIpErr]      = useState<string | null>(null);
 
     const [deleteConfirm, setDeleteConfirm] = useState(false);
     const [deleting,      setDeleting]      = useState(false);
@@ -122,6 +141,66 @@ const AdminUserDetailPage: React.FC = () => {
         if (data) setUser(data);
         setSaveOk(true);
         setTimeout(() => setSaveOk(false), 2000);
+    };
+
+    const loadBan = useCallback(async () => {
+        if (!userId) return;
+        const { data, error } = await adminListBans();
+        if (error) { setBanErr(error); return; }
+        setBan(data.find(b => b.user_id === userId) ?? null);
+    }, [userId]);
+    useEffect(() => { void loadBan(); }, [loadBan]);
+
+    const loadUserIps = useCallback(async () => {
+        if (!userId) return;
+        const { data, error } = await adminListUserIps(userId);
+        if (error) { setIpErr(error); return; }
+        setUserIps(data);
+    }, [userId]);
+    useEffect(() => { void loadUserIps(); }, [loadUserIps]);
+
+    const handleBanIp = async (ip: string) => {
+        setIpBusy(true);
+        setIpErr(null);
+        const { error } = await adminBanIp(ip, `${user?.nickname || user?.email || '사용자'} 계정 관련`);
+        setIpBusy(false);
+        if (error) { setIpErr(error); return; }
+        setIpTarget(null);
+        void loadUserIps();
+    };
+
+    useEffect(() => {
+        if (!userId) return;
+        let alive = true;
+        adminListSuspiciousCases(null).then(({ data }) => {
+            if (alive) setOverlaps(data.filter(c => c.user_a === userId || c.user_b === userId));
+        });
+        return () => { alive = false; };
+    }, [userId]);
+
+    const handleBan = async () => {
+        if (!userId) return;
+        setBanBusy(true);
+        setBanErr(null);
+        const { data, error } = await adminBanUser(userId, banReason);
+        setBanBusy(false);
+        if (error) { setBanErr(error); return; }
+        setBanResult(data);
+        setBanConfirm(false);
+        setBanReason('');
+        void loadBan();
+    };
+
+    const handleUnban = async () => {
+        if (!userId) return;
+        setBanBusy(true);
+        setBanErr(null);
+        const { error } = await adminUnbanUser(userId);
+        setBanBusy(false);
+        if (error) { setBanErr(error); return; }
+        setBanResult(null);
+        setBanConfirm(false);
+        void loadBan();
     };
 
     const handleDelete = async () => {
@@ -546,6 +625,195 @@ const AdminUserDetailPage: React.FC = () => {
                     </>
                 )}
             </section>
+
+            {overlaps.length > 0 && (
+                <section className="bg-slate-800/60 border border-slate-700/40 rounded-2xl p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-sm font-bold text-white ko-tight">접속 주소가 겹친 계정</h2>
+                        <button
+                            onClick={() => navigate('/admin/editor/suspicious')}
+                            className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-bold text-white transition-colors"
+                        >
+                            의심 계정 탭
+                        </button>
+                    </div>
+                    <div className="divide-y divide-slate-700/40">
+                        {overlaps.map(c => {
+                            const mineIsA = c.user_a === userId;
+                            const nickname = mineIsA ? c.nickname_b : c.nickname_a;
+                            const email = mineIsA ? c.email_b : c.email_a;
+                            const banned = mineIsA ? c.banned_b : c.banned_a;
+                            const rooms = sharedRoomLines(c);
+                            return (
+                                <div key={c.id} className="py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+                                    <span className="text-slate-400 tabular-nums">#{c.id}</span>
+                                    <span className={`font-bold ${RISK_COLOR[c.risk]}`}>{RISK_LABEL[c.risk]}</span>
+                                    <span className="font-bold text-white">
+                                        {banned && <span className="mr-1.5 text-xs font-bold text-red-400">정지</span>}
+                                        {nickname || '—'}
+                                    </span>
+                                    <span className="text-xs text-slate-400">{email ?? '삭제된 계정'}</span>
+                                    {rooms.length > 0 && <span className="text-xs text-slate-300">{rooms.join(' / ')}</span>}
+                                    <span className="ml-auto text-xs text-slate-400">{STATUS_LABEL[c.status]}</span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </section>
+            )}
+
+            {!isSelf && userIps.length > 0 && (
+                <section className="bg-slate-800/60 border border-slate-700/40 rounded-2xl p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-sm font-bold text-white ko-tight">접속 주소</h2>
+                        <button
+                            onClick={() => navigate('/admin/editor/bans')}
+                            className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-bold text-white transition-colors"
+                        >
+                            정지 관리 탭
+                        </button>
+                    </div>
+                    {ipErr && <p className="text-xs text-red-400 ko-normal">{ipErr}</p>}
+                    <div className="divide-y divide-slate-700/40">
+                        {userIps.map(r => (
+                            <div key={r.ip} className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                                <span className="font-bold text-white tabular-nums">{r.ip}</span>
+                                <span className="text-xs text-slate-400 tabular-nums">최근 {new Date(r.last_seen).toLocaleDateString('ko-KR')}</span>
+                                <span className={`text-xs ${r.other_accounts > 0 ? 'text-amber-300 font-bold' : 'text-slate-400'}`}>다른 계정 {r.other_accounts}개</span>
+                                <span className="ml-auto">
+                                    {r.banned ? (
+                                        <span className="text-xs font-bold text-red-400">차단됨</span>
+                                    ) : ipTarget === r.ip ? (
+                                        <span className="flex items-center gap-1.5">
+                                            <span className="text-xs text-slate-400 mr-1">차단할까요?</span>
+                                            <button
+                                                onClick={() => handleBanIp(r.ip)}
+                                                disabled={ipBusy}
+                                                className="px-2.5 py-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 rounded-lg text-xs font-bold text-white transition-colors"
+                                            >
+                                                {ipBusy ? <Loader2 size={12} className="animate-spin" /> : '확인'}
+                                            </button>
+                                            <button
+                                                onClick={() => { setIpTarget(null); setIpErr(null); }}
+                                                disabled={ipBusy}
+                                                className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-lg text-xs text-slate-300 transition-colors"
+                                            >
+                                                취소
+                                            </button>
+                                        </span>
+                                    ) : (
+                                        <button
+                                            onClick={() => { setIpTarget(r.ip); setIpErr(null); }}
+                                            className="px-2.5 py-1.5 bg-slate-700 hover:bg-red-600 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition-colors"
+                                        >
+                                            주소 차단
+                                        </button>
+                                    )}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            )}
+
+            {!isSelf && (
+                <section className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6 space-y-4">
+                    <h2 className="text-sm font-bold text-red-300">영구 정지</h2>
+                    {ban ? (
+                        <>
+                            <p className="text-xs text-slate-400 ko-normal leading-relaxed">
+                                {new Date(ban.banned_at).toLocaleString('ko-KR')}에 정지됨{ban.reason ? ` — ${ban.reason}` : ''}
+                            </p>
+                            {banResult && (
+                                <div className="bg-slate-900/60 border border-slate-700/60 rounded-xl p-4 space-y-1 text-xs text-slate-300 ko-normal">
+                                    {banResult.to_ai.length > 0 && <p>AI 팀으로 전환: {banResult.to_ai.map(l => l.name).join(', ')}</p>}
+                                    {banResult.left.length > 0 && <p>참가 취소: {banResult.left.map(l => l.name).join(', ')}</p>}
+                                    {banResult.skipped.length > 0 && <p className="text-amber-300">드래프트 중이라 팀을 그대로 둠: {banResult.skipped.map(l => l.name).join(', ')}</p>}
+                                    {banResult.admin_of.length > 0 && <p className="text-amber-300">이 사용자가 관리자인 리그: {banResult.admin_of.map(l => l.name).join(', ')}</p>}
+                                    {banResult.to_ai.length + banResult.left.length + banResult.skipped.length + banResult.admin_of.length === 0 && <p>참가 중인 리그 없음</p>}
+                                </div>
+                            )}
+                            {banErr && <p className="text-xs text-red-400 ko-normal">{banErr}</p>}
+                            {!banConfirm ? (
+                                <button
+                                    onClick={() => setBanConfirm(true)}
+                                    className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-sm font-bold text-white transition-colors"
+                                >
+                                    정지 해제
+                                </button>
+                            ) : (
+                                <div className="bg-slate-900/60 border border-slate-700/60 rounded-xl p-4 space-y-3">
+                                    <p className="text-sm font-bold text-white ko-tight">정지를 해제하시겠습니까?</p>
+                                    <p className="text-xs text-slate-400 ko-normal">다시 로그인할 수 있게 됩니다. AI로 전환된 팀은 돌아오지 않습니다.</p>
+                                    <div className="flex gap-2">
+                                        <button
+                                            onClick={handleUnban}
+                                            disabled={banBusy}
+                                            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-xl text-sm font-bold text-white transition-colors"
+                                        >
+                                            {banBusy ? <><Loader2 size={13} className="animate-spin" />해제 중…</> : '해제 실행'}
+                                        </button>
+                                        <button
+                                            onClick={() => { setBanConfirm(false); setBanErr(null); }}
+                                            disabled={banBusy}
+                                            className="px-4 py-2 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-xl text-sm text-slate-300 transition-colors"
+                                        >
+                                            취소
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    ) : (
+                        <>
+                            <p className="text-xs text-slate-400 ko-normal leading-relaxed">
+                                로그인을 막고 열려 있는 세션을 끊습니다. 진행 중인 리그의 팀은 AI 팀으로 전환되고,
+                                같은 이메일로는 다시 가입할 수 없습니다.
+                            </p>
+                            {!banConfirm ? (
+                                <button
+                                    onClick={() => setBanConfirm(true)}
+                                    className="px-4 py-2 bg-red-600 hover:bg-red-500 rounded-xl text-sm font-bold text-white transition-colors"
+                                >
+                                    영구 정지
+                                </button>
+                            ) : (
+                                <div className="bg-slate-900/60 border border-slate-700/60 rounded-xl p-4 space-y-3">
+                                    <p className="text-sm font-bold text-white ko-tight">정말 정지하시겠습니까?</p>
+                                    <p className="text-xs text-slate-400 ko-normal">
+                                        "{user.nickname || user.email || user.id}" 계정이 영구 정지됩니다. 팀의 AI 전환은 되돌릴 수 없습니다.
+                                    </p>
+                                    <Field label="사유">
+                                        <input
+                                            value={banReason}
+                                            onChange={e => setBanReason(e.target.value)}
+                                            maxLength={500}
+                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+                                        />
+                                    </Field>
+                                    {banErr && <p className="text-xs text-red-400 ko-normal">{banErr}</p>}
+                                    <div className="flex gap-2">
+                                        <button
+                                            onClick={handleBan}
+                                            disabled={banBusy}
+                                            className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-50 rounded-xl text-sm font-bold text-white transition-colors"
+                                        >
+                                            {banBusy ? <><Loader2 size={13} className="animate-spin" />정지 중…</> : '정지 실행'}
+                                        </button>
+                                        <button
+                                            onClick={() => { setBanConfirm(false); setBanErr(null); }}
+                                            disabled={banBusy}
+                                            className="px-4 py-2 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 rounded-xl text-sm text-slate-300 transition-colors"
+                                        >
+                                            취소
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </section>
+            )}
 
             {!isSelf && (
                 <section className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6 space-y-4">

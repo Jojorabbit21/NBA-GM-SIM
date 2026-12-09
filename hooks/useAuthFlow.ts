@@ -117,6 +117,9 @@ export function useAuthFlow(onSuccess?: AuthSuccess) {
     } catch (error: any) {
       let errorMsg = error.message || '인증 중 오류가 발생했습니다.';
       if (errorMsg.includes("Invalid login credentials")) errorMsg = "이메일 또는 비밀번호가 올바르지 않습니다.";
+      // [2026-12-09] 영구 정지 계정의 로그인 / 차단된 이메일의 가입(DB 트리거 block_banned_email 이 거부)
+      if (/user is banned/i.test(errorMsg)) errorMsg = "이용이 정지된 계정입니다.";
+      if (mode === 'signup' && /database error saving new user/i.test(errorMsg)) errorMsg = "이 이메일로는 가입할 수 없습니다.";
       if (errorMsg.includes("Email not confirmed")) {
         setSignupEmail(email);
         setOtp('');

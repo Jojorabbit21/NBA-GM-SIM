@@ -97,6 +97,8 @@ import PhysicsLabPage from './pages/PhysicsLabPage';
 import AdminLeagueManagerPage from './pages/AdminLeagueManagerPage';
 import AdminUserManagerPage from './pages/AdminUserManagerPage';
 import AdminAppSettingsPage from './pages/AdminAppSettingsPage';
+import AdminSuspiciousAccountsPage from './pages/AdminSuspiciousAccountsPage';
+import AdminBanManagerPage from './pages/AdminBanManagerPage';
 import AdminUserDetailPage from './pages/AdminUserDetailPage';
 
 // 오프시즌 이벤트 → URL 매핑 (useSimulation onOffseasonEvent 용)
@@ -395,6 +397,8 @@ const App: React.FC = () => {
                             <Route path="physics-lab" element={<PhysicsLabPage />} />
                             <Route path="league" element={<AdminLeagueManagerPage />} />
                             <Route path="users" element={<AdminUserManagerPage />} />
+                            <Route path="suspicious" element={<AdminSuspiciousAccountsPage />} />
+                            <Route path="bans" element={<AdminBanManagerPage />} />
                             <Route path="app-settings" element={<AdminAppSettingsPage />} />
                             <Route path="users/:userId" element={<AdminUserDetailPage />} />
                         </Route>

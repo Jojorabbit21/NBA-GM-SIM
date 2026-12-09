@@ -74,6 +74,175 @@ export const adminDeleteUser = async (userId: string): Promise<{ error: string |
     }
 };
 
+// ─── 영구 정지 ────────────────────────────────────────────────────────────────
+// [2026-12-09] Fly 서버를 거치지 않고 DB 함수를 직접 부른다(migrations/add_user_permanent_ban.sql).
+// 전역 어드민 여부는 함수 안에서 검증한다. 정지 = 로그인·토큰 갱신 차단 + 세션 제거 + 진행 중 리그의 팀을 AI로 전환
+// + 차단 목록 등록(같은 이메일 재가입 거부). 해제해도 팀은 돌아오지 않는다.
+
+export interface AdminBanRow {
+    user_id: string | null;
+    email: string;
+    nickname: string | null;
+    reason: string | null;
+    banned_at: string;
+    /** false = 정지 뒤 계정이 삭제됨(차단 목록에만 남아 재가입을 막는 상태) */
+    account_exists: boolean;
+}
+
+interface BanLeagueRef { league_id: string; name: string; status?: string }
+export interface AdminBanResult {
+    /** AI 팀으로 전환된 리그 */
+    to_ai: BanLeagueRef[];
+    /** 참가가 취소된 리그(모집 중) */
+    left: BanLeagueRef[];
+    /** 드래프트 중이라 손대지 못한 리그 — 리그 관리자가 따로 처리해야 한다 */
+    skipped: BanLeagueRef[];
+    /** 이 사용자가 관리자인 진행 중 리그 */
+    admin_of: BanLeagueRef[];
+}
+
+export const adminListBans = async (): Promise<{ data: AdminBanRow[]; error: string | null }> => {
+    const { data, error } = await supabase.rpc('admin_list_bans');
+    if (error) return { data: [], error: error.message };
+    return { data: (data ?? []) as AdminBanRow[], error: null };
+};
+
+export const adminBanUser = async (userId: string, reason: string): Promise<{ data: AdminBanResult | null; error: string | null }> => {
+    const { data, error } = await supabase.rpc('admin_ban_user', { p_user_id: userId, p_reason: reason });
+    if (error) return { data: null, error: error.message };
+    return { data: data as AdminBanResult, error: null };
+};
+
+export const adminUnbanUser = async (userId: string): Promise<{ error: string | null }> => {
+    const { error } = await supabase.rpc('admin_unban_user', { p_user_id: userId });
+    return { error: error?.message ?? null };
+};
+
+// ─── 의심 계정 (같은 접속 주소를 쓴 계정 쌍) ─────────────────────────────────
+// [2026-12-09] DB 가 5분마다 대조해 suspicious_account_cases 에 쌓는다. 전역 관리자 전용 RPC.
+
+export type SuspiciousRisk = 'high' | 'medium' | 'low';
+export type SuspiciousStatus = 'pending' | 'cleared' | 'actioned';
+
+export interface SuspiciousSharedRoom {
+    room_id: string;
+    league: string | null;
+    team_a: string | null;
+    team_b: string | null;
+    /** 두 팀 사이에 성사된 트레이드 수 */
+    trades: number;
+}
+
+export interface AdminSuspiciousCase {
+    id: number;
+    risk: SuspiciousRisk;
+    status: SuspiciousStatus;
+    shared_ip_count: number;
+    shared_rooms: SuspiciousSharedRoom[];
+    user_a: string;
+    email_a: string | null;
+    nickname_a: string | null;
+    banned_a: boolean;
+    user_b: string;
+    email_b: string | null;
+    nickname_b: string | null;
+    banned_b: boolean;
+    first_detected_at: string;
+    last_detected_at: string;
+    note: string | null;
+    resolved_at: string | null;
+    /** 겹친 주소에서 본 각 계정의 기기(운영체제 + 브라우저). 기록 없으면 null */
+    device_a: string | null;
+    device_b: string | null;
+    /** 브라우저 정보 문자열이 완전히 같음 — 흔한 조합이라 단서일 뿐 증거는 아님 */
+    same_device: boolean;
+}
+
+/** status = null 이면 전체 */
+export const adminListSuspiciousCases = async (
+    status: SuspiciousStatus | null
+): Promise<{ data: AdminSuspiciousCase[]; error: string | null }> => {
+    const { data, error } = await supabase.rpc('admin_list_suspicious_cases', { p_status: status });
+    if (error) return { data: [], error: error.message };
+    return { data: (data ?? []) as AdminSuspiciousCase[], error: null };
+};
+
+export const adminResolveSuspiciousCase = async (
+    id: number, status: SuspiciousStatus, note: string
+): Promise<{ error: string | null }> => {
+    const { error } = await supabase.rpc('admin_resolve_suspicious_case', { p_id: id, p_status: status, p_note: note });
+    return { error: error?.message ?? null };
+};
+
+// ─── 접속 주소 차단 ───────────────────────────────────────────────────────────
+// [2026-12-09] 차단된 주소에서 오는 데이터 요청은 DB 가 전부 403 으로 막는다(migrations/add_ip_ban.sql).
+
+export interface AdminIpBanRow {
+    id: number;
+    ip: string;
+    reason: string | null;
+    banned_at: string;
+    /** 최근 90일 안에 이 주소를 쓴 계정 수 — 여럿이면 무관한 사람까지 막힌다 */
+    account_count: number;
+}
+
+export interface AdminUserIpRow {
+    ip: string;
+    first_seen: string;
+    last_seen: string;
+    /** 같은 주소를 쓴 다른 계정 수 */
+    other_accounts: number;
+    banned: boolean;
+}
+
+const IP_BAN_ERRORS: Record<string, string> = {
+    invalid_ip: '주소 형식이 올바르지 않습니다.',
+    cannot_ban_own_ip: '지금 접속 중인 내 주소는 차단할 수 없습니다.',
+    already_banned: '이미 차단된 주소입니다.',
+    not_banned: '차단 상태가 아닙니다.',
+};
+const ipBanError = (message: string) => IP_BAN_ERRORS[message] ?? message;
+
+export const adminListIpBans = async (): Promise<{ data: AdminIpBanRow[]; error: string | null }> => {
+    const { data, error } = await supabase.rpc('admin_list_ip_bans');
+    if (error) return { data: [], error: error.message };
+    return { data: (data ?? []) as AdminIpBanRow[], error: null };
+};
+
+export const adminBanIp = async (ip: string, reason: string): Promise<{ error: string | null }> => {
+    const { error } = await supabase.rpc('admin_ban_ip', { p_ip: ip, p_reason: reason });
+    return { error: error ? ipBanError(error.message) : null };
+};
+
+export const adminUnbanIp = async (id: number): Promise<{ error: string | null }> => {
+    const { error } = await supabase.rpc('admin_unban_ip', { p_id: id });
+    return { error: error ? ipBanError(error.message) : null };
+};
+
+export const adminListUserIps = async (userId: string): Promise<{ data: AdminUserIpRow[]; error: string | null }> => {
+    const { data, error } = await supabase.rpc('admin_list_user_ips', { p_user_id: userId });
+    if (error) return { data: [], error: error.message };
+    return { data: (data ?? []) as AdminUserIpRow[], error: null };
+};
+
+/** 사용자 관리 목록용 — 계정별 최근 접속 시각·주소 */
+export interface AdminUserAccessRow {
+    user_id: string;
+    last_active_at: string | null;
+    last_ip: string | null;
+    /** 그 주소를 쓴 다른 계정 수 */
+    other_accounts: number;
+    ip_banned: boolean;
+    /** 최근 접속 기기(운영체제 + 브라우저) */
+    device: string | null;
+}
+
+export const adminListUserAccess = async (): Promise<{ data: AdminUserAccessRow[]; error: string | null }> => {
+    const { data, error } = await supabase.rpc('admin_list_user_access');
+    if (error) return { data: [], error: error.message };
+    return { data: (data ?? []) as AdminUserAccessRow[], error: null };
+};
+
 // ─── 멀티플레이 전적 (홈 화면 MultiplayerHistory.tsx와 동일 소스 테이블) ─────────
 // league_user_history / tournament_team_records 모두 tournament_team_records의
 // UPDATE/DELETE RLS 정책이 아예 없어서 서비스 롤이 필요 — Fly 서버 경유로 통일.
